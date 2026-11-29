@@ -16,7 +16,10 @@
     "lint": "eslint .",
     "check:api": "node scripts/check-api.mjs",
     "imap:sync": "node scripts/imap-sync.mjs",
-    "mail:archive": "node scripts/mail-archive.mjs"
+    "mail:archive": "node scripts/mail-archive.mjs",
+    "build:demo": "node scripts/build-demo.mjs",
+    "demo": "npm run build:demo && python3 -m http.server 8789 --bind 127.0.0.1 --directory .demo-build",
+    "test:demo": "playwright test --config playwright.demo.config.js"
   },
   "dependencies": {
     "@block65/webcrypto-web-push": "^2.0.0",

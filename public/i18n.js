@@ -1,5 +1,9 @@
 export const catalog = {
   "en": {
+    "demoTitle": "Interactive demo",
+    "demoNotice": "All messages are fictional. Changes stay in this tab.",
+    "deployOwn": "Deploy your own JustMail",
+    "demoSent": "Added to Sent in this demo.",
     "allMailboxes": "All mailboxes",
     "viewHtml": "View formatted email",
     "viewText": "View plain text",
@@ -106,6 +110,10 @@ export const catalog = {
     "request_failed": "The request failed. Try again."
   },
   "ru": {
+    "demoTitle": "Интерактивное демо",
+    "demoNotice": "Все письма вымышлены. Изменения остаются в этой вкладке.",
+    "deployOwn": "Развернуть свой JustMail",
+    "demoSent": "Письмо добавлено в «Отправленные» в демо.",
     "allMailboxes": "Все ящики",
     "viewHtml": "Показать форматирование",
     "viewText": "Открыть текст",
@@ -212,6 +220,10 @@ export const catalog = {
     "request_failed": "Не удалось выполнить запрос. Попробуйте ещё раз."
   },
   "es": {
+    "demoTitle": "Demo interactiva",
+    "demoNotice": "Todos los mensajes son ficticios. Los cambios se quedan en esta pestaña.",
+    "deployOwn": "Instala tu propio JustMail",
+    "demoSent": "Añadido a Enviados en esta demo.",
     "allMailboxes": "Todos los buzones",
     "viewHtml": "Ver correo formateado",
     "viewText": "Ver texto sin formato",
@@ -318,6 +330,10 @@ export const catalog = {
     "request_failed": "La solicitud falló. Inténtalo de nuevo."
   },
   "de": {
+    "demoTitle": "Interaktive Demo",
+    "demoNotice": "Alle Nachrichten sind fiktiv. Änderungen bleiben in diesem Tab.",
+    "deployOwn": "JustMail selbst installieren",
+    "demoSent": "In dieser Demo zu Gesendet hinzugefügt.",
     "allMailboxes": "Alle Postfächer",
     "viewHtml": "Formatierte E-Mail anzeigen",
     "viewText": "Nur Text anzeigen",

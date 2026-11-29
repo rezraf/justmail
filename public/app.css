@@ -44,13 +44,13 @@ h1 { margin-right: auto; font-size: 35px; }
 .search input { min-width: 0; width: 100%; border: 0; background: transparent; font-size: 14px; }
 .square { display: inline-grid; place-items: center; width: 40px; height: 40px; padding: 0; background: var(--surface); border-color: var(--border); font-size: 22px; }
 .icon { width: 17px; height: 17px; flex: 0 0 17px; background: currentColor; mask: var(--icon) center / contain no-repeat; }
-.i-inbox { --icon: url('/icons/inbox.svg'); }
-.i-send { --icon: url('/icons/send.svg'); }
-.i-archive { --icon: url('/icons/archive.svg'); }
-.i-trash { --icon: url('/icons/trash-2.svg'); }
-.i-settings { --icon: url('/icons/settings.svg'); }
-.i-search { --icon: url('/icons/search.svg'); }
-.i-refresh { --icon: url('/icons/refresh-cw.svg'); }
+.i-inbox { --icon: url('./icons/inbox.svg'); }
+.i-send { --icon: url('./icons/send.svg'); }
+.i-archive { --icon: url('./icons/archive.svg'); }
+.i-trash { --icon: url('./icons/trash-2.svg'); }
+.i-settings { --icon: url('./icons/settings.svg'); }
+.i-search { --icon: url('./icons/search.svg'); }
+.i-refresh { --icon: url('./icons/refresh-cw.svg'); }
 .workspace { display: grid; grid-template-columns: minmax(265px, 34%) minmax(0, 1fr); min-height: calc(100dvh - 88px); }
 .list { border-right: 1px solid var(--border); }
 .mail-row { display: grid; grid-template-columns: 9px minmax(0, 1fr) auto; gap: 4px 8px; align-items: center; width: 100%; padding: 15px 16px; border: 0; border-bottom: 1px solid var(--border); text-align: left; background: transparent; }
@@ -133,3 +133,7 @@ dialog .attachment-picker { position: relative; width: fit-content; display: inl
 .message-html { display: block; width: 100%; height: min(65vh, 38rem); border: 1px solid var(--border); border-radius: 8px; background: white; }
 
 .mailbox-source { font-weight: 600; }
+
+.demo-banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 14px; padding: 12px 26px; color: var(--green); background: var(--selected); border-bottom: 1px solid var(--border); font-size: 14px; }
+.demo-banner p { color: var(--muted); margin-top: 3px; }
+.demo-banner a { padding-inline: 0; }

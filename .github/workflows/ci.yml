@@ -36,10 +36,13 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run check:api
-      - name: Verify generated production configuration
+      - name: Verify both Cloudflare setup paths
         run: |
-          npm run setup -- --config-only --host mail.example.com --mailbox me@example.com --owner owner@example.com --team example.cloudflareaccess.com --aud "$(printf 'a%.0s' {1..64})"
-          npm run check -- --config wrangler.production.json
+          for mode in cloudflare imap-smtp; do
+            printf '%s\n' mail.example.com me@example.com owner@example.com example.cloudflareaccess.com "$(printf 'a%.0s' {1..64})" '' '' "$mode" |
+              npm run setup -- --wizard --config-only
+            npm run check -- --config wrangler.production.json
+          done
 
   browser:
     name: ${{ matrix.project }} end-to-end
@@ -61,6 +64,8 @@ jobs:
       - if: matrix.project != 'api'
         run: npx playwright install --with-deps chromium
       - run: npm run test:e2e -- --project "${{ matrix.project }}"
+      - if: matrix.project == 'desktop'
+        run: npm run test:demo
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: failure()
         with:

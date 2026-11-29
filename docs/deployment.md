@@ -1,6 +1,6 @@
 # Deployment and operations
 
-The [quick start](../README.md#deploy-to-cloudflare) configures the Worker, Access, inbound routing and sending. The web hostname must be covered by the Access application from its root. JustMail verifies the signed Access JWT on every asset and API request, including issuer, audience, expiry and mailbox identity. Deploying the production entry point without the correct Access values fails closed.
+The [quick start](../README.md#deploy-your-own) configures the Worker, Access, inbound routing and sending. The web hostname must be covered by the Access application from its root. JustMail verifies the signed Access JWT on every asset and API request, including issuer, audience, expiry and mailbox identity. Deploying the production entry point without the correct Access values fails closed.
 
 To use several addresses or a provider account with IMAP and SMTP, follow the [mailbox configuration guide](mailboxes.md).
 
