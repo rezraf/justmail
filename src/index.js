@@ -1,0 +1,217 @@
+import { Hono } from 'hono';
+import { authorize } from './auth.js';
+import { emailPattern, ingest, maxRawSize, parseMail, readLimited, submit } from './mail.js';
+import { notify, validateSubscription, vapidConfig } from './push.js';
+
+const folders = new Set(['inbox', 'sent', 'archive', 'trash']);
+const messageId = /^(?:[a-f0-9]{64}|[a-f0-9-]{36})$/;
+const listFields = 'id, direction, folder, sender, recipient, subject, preview, received_at, is_read';
+const assetPolicy = {
+  'Cache-Control': 'private, no-store',
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'no-referrer',
+  'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+};
+
+const error = (c, status, code) => c.json({ error: code }, status);
+// Email subjects must be free of control characters.
+// eslint-disable-next-line no-control-regex
+const controlChars = /[\x00-\x1f\x7f]/;
+const mime = request => request.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase();
+
+async function jsonBody(c, callback, limit = 4096) {
+  if (mime(c.req.raw) !== 'application/json') return error(c, 415, 'unsupported_type');
+  let data;
+  try {
+    data = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(await readLimited(c.req.raw.body, limit)));
+  } catch (cause) {
+    return cause instanceof RangeError ? error(c, 413, 'too_large') : error(c, 400, 'invalid_body');
+  }
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return error(c, 400, 'invalid_body');
+  return callback(data);
+}
+
+function download(body, name) {
+  const encoded = encodeURIComponent(name.toWellFormed()).replace(/['()*]/g, char => '%' + char.charCodeAt(0).toString(16));
+  return new Response(body, { headers: {
+    'Content-Type': 'application/octet-stream',
+    'Content-Disposition': "attachment; filename*=UTF-8''" + encoded,
+    'X-Content-Type-Options': 'nosniff',
+    'Content-Security-Policy': 'default-src \'none\'; sandbox',
+    'Cache-Control': 'private, no-store',
+  } });
+}
+
+async function store(env, ctx, raw, from, to) {
+  const result = await ingest(env, raw, from, to);
+  if (result.created && vapidConfig(env)) {
+    ctx.waitUntil(notify(env, { id: result.id }).catch(() => console.warn('Web Push dispatch failed')));
+  }
+  return result;
+}
+
+export function createApp(authenticate = authorize) {
+  const app = new Hono();
+  app.use('*', async (c, next) => {
+    for (const [name, value] of Object.entries(assetPolicy)) c.header(name, value);
+    const who = await authenticate(c.req.raw, c.env);
+    if (!who) return error(c, 401, 'authentication_required');
+    const api = c.req.path.startsWith('/api/v1/');
+    if (who.service && !api) return error(c, 403, 'owner_required');
+    if (!['GET', 'HEAD', 'OPTIONS'].includes(c.req.method)) {
+      const origin = c.req.header('Origin');
+      if (origin !== new URL(c.req.url).origin && (origin || !who.service)) return error(c, 403, 'origin_required');
+    }
+    c.set('identity', who);
+    await next();
+  });
+
+  const api = app.basePath('/api/v1');
+  api.get('/session', c => c.json({
+    address: c.env.MAILBOX_ADDRESS,
+    pushKey: c.get('identity').email && vapidConfig(c.env) ? c.env.VAPID_PUBLIC_KEY : null,
+  }));
+
+  api.get('/messages', async c => {
+    const folder = c.req.query('folder') ?? 'inbox';
+    const q = (c.req.query('q') ?? '').trim().toLowerCase();
+    const cursor = c.req.query('cursor');
+    const [time, id, rest] = cursor?.split('.') ?? [];
+    if (!folders.has(folder) || q.length > 200 ||
+        (cursor !== undefined && (!/^\d{1,15}$/.test(time) || !messageId.test(id) || rest !== undefined))) {
+      return error(c, 400, 'invalid_query');
+    }
+    const select = c.env.DB.prepare(`
+      SELECT ${listFields} FROM messages WHERE folder = ?
+      AND (? = '' OR instr(search_text, ?) > 0)
+      AND (? IS NULL OR (received_at, id) < (?, ?))
+      ORDER BY received_at DESC, id DESC LIMIT 41
+    `).bind(folder, q, q, time ?? null, time ? Number(time) : null, id ?? null);
+    const [page, counts] = await c.env.DB.batch([
+      select, c.env.DB.prepare("SELECT count(*) AS unread FROM messages WHERE folder = 'inbox' AND is_read = 0"),
+    ]);
+    const items = page.results.slice(0, 40);
+    const last = items.at(-1);
+    return c.json({ items, cursor: page.results.length > 40 ? `${last.received_at}.${last.id}` : null, unread: counts.results[0].unread });
+  });
+
+  api.get('/messages/:id', async c => {
+    const row = await c.env.DB.prepare(`
+      SELECT ${listFields}, body, reply_to, attachments FROM messages WHERE id = ?
+    `).bind(c.req.param('id')).first();
+    return row ? c.json({ ...row, attachments: JSON.parse(row.attachments) }) : error(c, 404, 'message_missing');
+  });
+
+  api.patch('/messages/:id', c => jsonBody(c, async ({ folder, read }) => {
+    if ((folder === undefined && read === undefined) || (folder !== undefined && !folders.has(folder)) ||
+        (read !== undefined && typeof read !== 'boolean')) return error(c, 400, 'invalid_body');
+
+    const id = c.req.param('id');
+    const row = await c.env.DB.prepare('SELECT direction FROM messages WHERE id = ?').bind(id).first();
+    if (!row) return error(c, 404, 'message_missing');
+    if ((folder === 'sent' && row.direction !== 'sent') || (folder === 'inbox' && row.direction !== 'received')) {
+      return error(c, 400, 'invalid_folder');
+    }
+    await c.env.DB.prepare('UPDATE messages SET folder = coalesce(?, folder), is_read = coalesce(?, is_read) WHERE id = ?')
+      .bind(folder ?? null, read === undefined ? null : Number(read), id).run();
+    return c.body(null, 204);
+  }));
+
+  api.get('/messages/:id/raw', async c => {
+    const id = c.req.param('id');
+    if (!/^[a-f0-9]{64}$/.test(id)) return error(c, 404, 'message_missing');
+    const row = await c.env.DB.prepare('SELECT id FROM messages WHERE id = ?').bind(id).first();
+    const object = row && await c.env.MAIL.get('raw/' + id);
+    return object ? download(object.body, id + '.eml') : error(c, 404, 'message_missing');
+  });
+
+  api.get('/messages/:id/attachments/:index', async c => {
+    const { id, index } = c.req.param();
+    if (!/^\d{1,4}$/.test(index) || !/^[a-f0-9]{64}$/.test(id)) return error(c, 404, 'attachment_missing');
+    const row = await c.env.DB.prepare('SELECT id FROM messages WHERE id = ?').bind(id).first();
+    const object = row && await c.env.MAIL.get('raw/' + id);
+    if (!object) return error(c, 404, 'attachment_missing');
+    const parsed = await parseMail(await object.arrayBuffer());
+    const part = parsed.attachments[Number(index)];
+    return part ? download(part.content, (part.filename || 'attachment').slice(0, 240)) : error(c, 404, 'attachment_missing');
+  });
+
+  api.post('/import', async c => {
+    if (mime(c.req.raw) !== 'message/rfc822') return error(c, 415, 'unsupported_type');
+    const from = c.req.header('X-Envelope-From');
+    if (!emailPattern.test(from ?? '')) return error(c, 400, 'invalid_address');
+    let raw;
+    try { raw = await readLimited(c.req.raw.body, maxRawSize); }
+    catch (cause) { if (cause instanceof RangeError) return error(c, 413, 'too_large'); throw cause; }
+    if (!raw.byteLength) return error(c, 400, 'invalid_body');
+    const result = await store(c.env, c.executionCtx, raw, from, c.env.MAILBOX_ADDRESS);
+    return c.json(result, result.created ? 201 : 200);
+  });
+
+  api.post('/send', c => jsonBody(c, async ({ to, subject, text, replyTo }) => {
+    const key = c.req.header('Idempotency-Key');
+    if (!/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(key ?? '')) {
+      return error(c, 400, 'idempotency_required');
+    }
+    if (typeof to !== 'string' || !emailPattern.test(to.trim()) || typeof subject !== 'string' ||
+        subject.length > 240 || controlChars.test(subject) || typeof text !== 'string' ||
+        !text.trim() || text.length > 100_000 || (replyTo != null && (typeof replyTo !== 'string' || !/^[a-f0-9]{64}$/.test(replyTo)))) {
+      return error(c, 400, 'invalid_message');
+    }
+    const reply = replyTo ? await c.env.DB.prepare(
+      "SELECT id, internet_id FROM messages WHERE id = ? AND direction = 'received'",
+    ).bind(replyTo).first() : null;
+    if (replyTo && !reply) return error(c, 404, 'message_missing');
+    const result = await submit(c.env, key.toLowerCase(), { to: to.trim(), subject, text }, reply);
+    return result.error ? error(c, result.status, result.error) : c.json(result, 202);
+  }, 750_000));
+
+  api.post('/push/:action', c => jsonBody(c, async body => {
+    if (!c.get('identity').email) return error(c, 403, 'owner_required');
+    if (!vapidConfig(c.env)) return error(c, 503, 'push_unconfigured');
+    const subscription = validateSubscription(body);
+    if (!subscription) return error(c, 400, 'invalid_subscription');
+    const { endpoint, keys } = subscription;
+    switch (c.req.param('action')) {
+      case 'subscribe':
+        await c.env.DB.batch([
+          c.env.DB.prepare('INSERT OR REPLACE INTO push_subscriptions (endpoint, keys) VALUES (?, ?)').bind(endpoint, JSON.stringify(keys)),
+          c.env.DB.prepare('DELETE FROM push_subscriptions WHERE rowid NOT IN (SELECT rowid FROM push_subscriptions ORDER BY rowid DESC LIMIT 20)'),
+        ]);
+        return c.body(null, 204);
+      case 'unsubscribe':
+        await c.env.DB.prepare('DELETE FROM push_subscriptions WHERE endpoint = ?').bind(endpoint).run();
+        return c.body(null, 204);
+      case 'test':
+        return (await notify(c.env, { test: true }, endpoint)) ? c.body(null, 204) : error(c, 502, 'push_rejected');
+      default:
+        return error(c, 404, 'not_found');
+    }
+  }));
+
+  app.get('*', c => c.req.path.startsWith('/api/')
+    ? error(c, 404, 'not_found') : c.env.ASSETS.fetch(c.req.raw));
+  app.notFound(c => error(c, 404, 'not_found'));
+  app.onError((_cause, c) => {
+    console.error('Mailbox request failed', c.req.method);
+    return error(c, 500, 'internal_error');
+  });
+  return app;
+}
+
+const app = createApp();
+
+export default {
+  fetch: app.fetch,
+  async email(message, env, ctx) {
+    if (message.to.toLowerCase() !== env.MAILBOX_ADDRESS?.toLowerCase()) {
+      message.setReject('Mailbox not found');
+      return;
+    }
+    if (message.rawSize > maxRawSize) {
+      message.setReject('Message exceeds the 10 MiB mailbox limit');
+      return;
+    }
+    await store(env, ctx, await readLimited(message.raw, maxRawSize), message.from, message.to);
+  },
+};

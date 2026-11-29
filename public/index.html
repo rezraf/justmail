@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f6f4ee">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icon-192.png">
+  <link rel="apple-touch-icon" href="/icon-192.png">
+  <link rel="stylesheet" href="/app.css">
+  <title>JustMail</title>
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <div class="shell">
+    <aside class="rail">
+      <a class="brand" href="/" aria-label="JustMail"><img src="/icon-192.png" alt="">JustMail</a>
+      <button class="compose primary" id="compose"><span aria-hidden="true">＋</span> <span data-t="compose">Compose</span></button>
+      <nav id="folders" aria-label="Folders" data-t-label="folders">
+        <button data-folder="inbox" aria-current="page"><span class="icon i-inbox" aria-hidden="true"></span><span data-t="inbox">Inbox</span><span id="unread"></span></button>
+        <button data-folder="sent"><span class="icon i-send" aria-hidden="true"></span><span data-t="sent">Sent</span></button>
+        <button data-folder="archive"><span class="icon i-archive" aria-hidden="true"></span><span data-t="archive">Archive</span></button>
+        <button data-folder="trash"><span class="icon i-trash" aria-hidden="true"></span><span data-t="trash">Trash</span></button>
+      </nav>
+      <div class="rail-end">
+        <button id="preferences" class="quiet" data-t-label="settings" aria-label="Settings"><span class="icon i-settings" aria-hidden="true"></span><span data-t="settings">Settings</span></button>
+        <div id="mailbox" class="mailbox"></div>
+      </div>
+    </aside>
+    <main>
+      <header class="top">
+        <h1 id="folder-title">Inbox</h1>
+        <label class="search"><span class="icon i-search" aria-hidden="true"></span><input id="search" type="search" maxlength="200" data-t-label="search" data-t-placeholder="search" aria-label="Search mail" placeholder="Search mail"></label>
+        <button id="refresh" class="square" data-t-label="refresh" aria-label="Refresh"><span class="icon i-refresh" aria-hidden="true"></span></button>
+      </header>
+      <p id="notice" role="status" hidden></p>
+      <div class="workspace">
+        <section class="list" aria-labelledby="folder-title">
+          <div id="messages"></div>
+          <button id="more" class="quiet more" data-t="more" hidden>Load more</button>
+        </section>
+        <article class="reader" aria-live="polite" id="reader">
+          <div class="empty"><img src="/icon-192.png" alt=""><h2 data-t="pick">Select a message</h2></div>
+        </article>
+      </div>
+    </main>
+  </div>
+  <dialog id="compose-dialog" aria-labelledby="compose-title">
+    <form id="compose-form">
+      <header class="dialog-heading"><h2 id="compose-title" data-t="newMessage">New message</h2><button type="button" class="square" data-close data-t-label="close" aria-label="Close">×</button></header>
+      <label><span data-t="to">To</span><input type="email" name="to" maxlength="254" required></label>
+      <label><span data-t="subject">Subject</span><input name="subject" maxlength="240"></label>
+      <label><span data-t="message">Message</span><textarea name="text" rows="9" maxlength="100000" required></textarea></label>
+      <p id="send-status" role="status" hidden></p>
+      <footer><button class="primary" data-t="send">Send</button></footer>
+    </form>
+  </dialog>
+  <dialog id="settings-dialog" aria-labelledby="settings-title">
+    <div class="dialog-body">
+      <header class="dialog-heading"><h2 id="settings-title" data-t="settings">Settings</h2><button class="square" data-close data-t-label="close" aria-label="Close">×</button></header>
+      <label><span data-t="language">Language</span>
+        <select id="language"><option value="en" lang="en">English</option><option value="ru" lang="ru">Русский</option><option value="es" lang="es">Español</option><option value="de" lang="de">Deutsch</option></select>
+      </label>
+      <div class="setting"><h3 data-t="notifications">Notifications</h3><p id="push-help"></p>
+        <div class="actions"><button class="quiet" id="push-toggle"></button><button class="quiet" id="push-test" data-t="testPush" hidden>Send test notification</button></div>
+      </div>
+      <div class="setting"><h3 data-t="importMail">Import an email</h3><input type="file" id="import-file" accept=".eml,message/rfc822" hidden>
+        <button class="quiet" id="import-button" data-t="chooseEml">Choose .eml file</button>
+      </div>
+      <p id="settings-status" role="status" hidden></p>
+    </div>
+  </dialog>
+</body>
+</html>

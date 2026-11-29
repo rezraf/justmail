@@ -1,0 +1,31 @@
+name: Bug report
+description: Report a reproducible problem with JustMail.
+title: "[Bug] "
+labels: [bug]
+body:
+  - type: textarea
+    id: behavior
+    attributes:
+      label: What happened?
+      description: Describe what you observed and what you expected.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Use example addresses and synthetic message data.
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: JustMail revision, browser or API client, and local or Cloudflare deployment.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Logs or screenshot
+      description: Remove access tokens, addresses, mailbox content and push endpoints.
