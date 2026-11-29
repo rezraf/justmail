@@ -89,6 +89,8 @@ Drafts are available to the signed-in owner. Create a draft with a UUID v4 and r
 
 ## Mailbox routing
 
+Pass `mailbox=*` to aggregate the message list across all mailboxes the current identity can read. Search, ordering, unread counts, and pagination use that same scope. The signed-in owner can also aggregate drafts. Write operations still target one explicit or inferred mailbox.
+
 Read configured mailboxes and their aliases in `GET /api/v1/session`. When sending, optional `from` must be the selected mailbox's primary address or a send-enabled alias. Imports can specify `X-Envelope-To` for a known configured delivery address. IMAP connectors report status to `POST /api/v1/connectors/imap`, and owner sessions read it with the mailbox ID in the query. See [Mailbox setup](mailboxes.md) for transport and alias behavior.
 
 For outbound notifications to an integration, use [signed new-mail webhooks](webhooks.md).

@@ -83,6 +83,8 @@ test('scopes prevent an import token from reading and a read token from crossing
   assert.equal((await request('/messages/' + owned)).status, 404);
   identity.grant.scopes = ['read'];
   assert.equal((await request('/messages/' + owned)).status, 200);
+  const unified = await request('/messages?mailbox=*');
+  assert.deepEqual((await unified.json()).items.map(item => item.id), [owned]);
   assert.equal((await request('/messages?mailbox=isolated')).status, 403);
   for (const variant of ['', '/thread', '/raw', '/attachments/0']) {
     assert.equal((await request('/messages/' + hidden + variant)).status, 404, variant);

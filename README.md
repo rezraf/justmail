@@ -73,6 +73,6 @@ Store the key pair privately. The generated file is ignored by Git. To send a te
 
 ### Integrations
 
-To use an existing mailbox, run the [IMAP import connector](docs/imap.md), set up forwarding, or submit original messages to `POST /api/v1/import`. To build custom clients, use the [API guide](docs/api.md) and [OpenAPI document](docs/openapi.yaml). One deployment can use multiple [mailboxes and aliases](docs/mailboxes.md). Choose Cloudflare Email Routing and Sending or keep the existing provider with IMAP and authenticated SMTP for each mailbox.
+To use an existing mailbox, run the [IMAP import connector](docs/imap.md), set up forwarding, or submit original messages to `POST /api/v1/import`. To build custom clients, use the [API guide](docs/api.md) and [OpenAPI document](docs/openapi.yaml). The unified inbox shows mail from all configured addresses and can be filtered to one mailbox. One deployment can use multiple [mailboxes and aliases](docs/mailboxes.md). Choose Cloudflare Email Routing and Sending or keep the existing provider with IMAP and authenticated SMTP for each mailbox.
 
 See [Contributing](CONTRIBUTING.md) for issue reports, translations and pull requests. JustMail is available under the [MIT License](LICENSE).

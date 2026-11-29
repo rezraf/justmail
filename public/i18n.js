@@ -1,5 +1,6 @@
 export const catalog = {
   "en": {
+    "allMailboxes": "All mailboxes",
     "viewHtml": "View formatted email",
     "viewText": "View plain text",
     "loadImages": "Load remote images",
@@ -105,6 +106,7 @@ export const catalog = {
     "request_failed": "The request failed. Try again."
   },
   "ru": {
+    "allMailboxes": "Все ящики",
     "viewHtml": "Показать форматирование",
     "viewText": "Открыть текст",
     "loadImages": "Загрузить внешние изображения",
@@ -210,6 +212,7 @@ export const catalog = {
     "request_failed": "Не удалось выполнить запрос. Попробуйте ещё раз."
   },
   "es": {
+    "allMailboxes": "Todos los buzones",
     "viewHtml": "Ver correo formateado",
     "viewText": "Ver texto sin formato",
     "loadImages": "Cargar imágenes remotas",
@@ -315,6 +318,7 @@ export const catalog = {
     "request_failed": "La solicitud falló. Inténtalo de nuevo."
   },
   "de": {
+    "allMailboxes": "Alle Postfächer",
     "viewHtml": "Formatierte E-Mail anzeigen",
     "viewText": "Nur Text anzeigen",
     "loadImages": "Externe Bilder laden",

@@ -550,6 +550,7 @@ components:
     Mailbox:
       name: mailbox
       in: query
+      description: The mailbox ID. Use an asterisk for the unified message or draft lists.
       schema: { type: string, default: default }
     MessageId:
       name: id

@@ -261,3 +261,16 @@ test('restoring into Cloudflare storage preserves exact MIME, folder and read st
   const original = await request.get('/api/v1/messages/' + id + '/raw');
   expect(await original.text()).toBe(mime);
 });
+
+test('unified inbox returns matching messages from every readable mailbox', async ({ request }) => {
+  const tag = randomUUID();
+  const raw = eml('Unified ' + tag, tag);
+  const first = await importMail(request, raw);
+  expect(first.status()).toBe(201);
+  const second = await request.post('/api/v1/import', { data: raw,
+    headers: { ...origin, 'Content-Type': 'message/rfc822', 'X-Envelope-From': from, 'X-Mailbox': 'team' } });
+  expect(second.status()).toBe(201);
+  const unified = await request.get('/api/v1/messages', { params: { mailbox: '*', q: tag } });
+  expect(unified.status()).toBe(200);
+  expect((await unified.json()).items.map(item => item.mailbox_id).sort()).toEqual(['default', 'team']);
+});

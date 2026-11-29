@@ -13,7 +13,7 @@ export async function saveDraft(db, id, data) {
     `).bind(id, recipient, subject, body, reply_to, Date.now(), mailboxId, sender).first();
   }
   return db.prepare(`
-    UPDATE drafts SET recipient = ?, subject = ?, body = ?, reply_to = ?, sender = ?, revision = revision + 1, updated_at = ?
-    WHERE id = ? AND revision = ? AND mailbox_id = ? RETURNING ${draftFields}
-  `).bind(recipient, subject, body, reply_to, sender, Date.now(), id, revision, mailboxId).first();
+    UPDATE drafts SET recipient = ?, subject = ?, body = ?, reply_to = ?, sender = ?, revision = revision + 1, updated_at = ?, mailbox_id = ?
+    WHERE id = ? AND revision = ? AND (mailbox_id = ? OR (reply_to IS NULL AND ? IS NULL)) RETURNING ${draftFields}
+  `).bind(recipient, subject, body, reply_to, sender, Date.now(), mailboxId, id, revision, mailboxId, reply_to).first();
 }

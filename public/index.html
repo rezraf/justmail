@@ -51,6 +51,7 @@
   <dialog id="compose-dialog" aria-labelledby="compose-title">
     <form id="compose-form">
       <header class="dialog-heading"><h2 id="compose-title" data-t="newMessage">New message</h2><button type="button" class="square" data-close data-t-label="close" aria-label="Close">×</button></header>
+      <label id="compose-mailbox-label" hidden><span data-t="selectMailbox">Mailbox</span><select id="compose-mailbox"></select></label>
       <label id="compose-from-label" hidden><span data-t="from">From</span><select name="from" id="compose-from"></select></label>
       <label><span data-t="to">To</span><input type="email" name="to" maxlength="254" required></label>
       <label><span data-t="subject">Subject</span><input name="subject" maxlength="240"></label>
@@ -78,6 +79,7 @@
         <div class="actions"><button class="quiet" id="push-toggle"></button><button class="quiet" id="push-test" data-t="testPush" hidden>Send test notification</button></div>
       </div>
       <div class="setting"><h3 data-t="importMail">Import an email</h3><input type="file" id="import-file" accept=".eml,message/rfc822" hidden>
+        <label id="import-mailbox-label" hidden><span data-t="selectMailbox">Mailbox</span><select id="import-mailbox"></select></label>
         <button class="quiet" id="import-button" data-t="chooseEml">Choose .eml file</button>
       </div>
       <div class="setting"><h3 data-t="deploymentChecks">Deployment checks</h3>
