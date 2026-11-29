@@ -1,6 +1,6 @@
 import { mailboxIdPattern } from './mailboxes.js';
 
-const scopes = new Set(['read', 'manage', 'import', 'send', 'sync']);
+const scopes = new Set(['read', 'manage', 'import', 'send', 'sync', 'backup', 'restore']);
 
 export function serviceGrants(value) {
   const entries = typeof value === 'string' ? JSON.parse(value) : value;

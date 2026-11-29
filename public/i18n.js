@@ -1,5 +1,9 @@
 export const catalog = {
   "en": {
+    "viewHtml": "View formatted email",
+    "viewText": "View plain text",
+    "loadImages": "Load remote images",
+    "blockImages": "Block remote images",
     "webhookLog": "Webhook deliveries",
     "loadWebhooks": "Show recent deliveries",
     "noWebhooks": "No recent deliveries.",
@@ -101,6 +105,10 @@ export const catalog = {
     "request_failed": "The request failed. Try again."
   },
   "ru": {
+    "viewHtml": "Показать форматирование",
+    "viewText": "Открыть текст",
+    "loadImages": "Загрузить внешние изображения",
+    "blockImages": "Блокировать внешние изображения",
     "webhookLog": "Доставка вебхуков",
     "loadWebhooks": "Показать последние доставки",
     "noWebhooks": "Недавних доставок нет.",
@@ -202,6 +210,10 @@ export const catalog = {
     "request_failed": "Не удалось выполнить запрос. Попробуйте ещё раз."
   },
   "es": {
+    "viewHtml": "Ver correo formateado",
+    "viewText": "Ver texto sin formato",
+    "loadImages": "Cargar imágenes remotas",
+    "blockImages": "Bloquear imágenes remotas",
     "webhookLog": "Entregas de webhooks",
     "loadWebhooks": "Mostrar entregas recientes",
     "noWebhooks": "No hay entregas recientes.",
@@ -303,6 +315,10 @@ export const catalog = {
     "request_failed": "La solicitud falló. Inténtalo de nuevo."
   },
   "de": {
+    "viewHtml": "Formatierte E-Mail anzeigen",
+    "viewText": "Nur Text anzeigen",
+    "loadImages": "Externe Bilder laden",
+    "blockImages": "Externe Bilder blockieren",
     "webhookLog": "Webhook-Zustellungen",
     "loadWebhooks": "Letzte Zustellungen anzeigen",
     "noWebhooks": "Keine aktuellen Zustellungen.",

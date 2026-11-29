@@ -46,9 +46,19 @@ export async function parseMail(raw) {
   return PostalMime.parse(raw, { attachmentEncoding: 'arraybuffer' });
 }
 
-export async function ingest(env, raw, from, to, mailboxId = 'default', aliases = []) {
+export async function ingestId(raw, mailboxId) {
   const rawDigest = await digest(raw);
-  const id = mailboxId === 'default' ? rawDigest : await digest(new TextEncoder().encode(mailboxId + ':' + rawDigest));
+  return mailboxId === 'default' ? rawDigest : digest(new TextEncoder().encode(mailboxId + ':' + rawDigest));
+}
+
+export function storedText(parsed) {
+  return (parsed.text ?? convert(parsed.html ?? '', { wordwrap: false, selectors: [
+    { selector: 'img', format: 'skip' },
+  ] })).slice(0, 300_000);
+}
+
+export async function ingest(env, raw, from, to, mailboxId = 'default', aliases = []) {
+  const id = await ingestId(raw, mailboxId);
   const existing = await env.DB.prepare('SELECT id FROM messages WHERE id = ?').bind(id).first();
   if (existing) return { id, created: false };
 
@@ -60,9 +70,7 @@ export async function ingest(env, raw, from, to, mailboxId = 'default', aliases 
     const matches = aliases.filter(alias => (delivered.size ? delivered : destinations).has(alias.address));
     if (matches.length === 1) to = matches[0].address;
   }
-  const body = (parsed.text ?? convert(parsed.html ?? '', { wordwrap: false, selectors: [
-    { selector: 'img', format: 'skip' },
-  ] })).slice(0, 300_000);
+  const body = storedText(parsed);
   const internetId = mailReferences(parsed.messageId)[0] ?? null;
   const replyTo = [parsed.replyTo?.[0]?.address, parsed.from?.address, from]
     .find(address => emailPattern.test(address ?? '')) ?? null;

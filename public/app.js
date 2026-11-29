@@ -13,6 +13,8 @@ let items = [];
 let cursor;
 let opened;
 let conversation = [];
+let readerMode = 'text';
+let remoteImages = false;
 let activeDraft;
 let draftTimer;
 let requestNumber = 0;
@@ -215,6 +217,8 @@ function closeMessage() {
   detailNumber++;
   opened = null;
   conversation = [];
+  readerMode = 'text';
+  remoteImages = false;
   document.body.classList.remove('reading');
   const url = new URL(location.href);
   if (url.searchParams.has('message')) {
@@ -247,7 +251,7 @@ function renderDetail() {
   if (message.folder !== 'archive') actions.append(button('moveArchive', () => updateMessage({ folder: 'archive' })));
   if (message.folder !== 'trash') actions.append(button('moveTrash', () => updateMessage({ folder: 'trash' })));
   if (message.folder !== home) actions.append(button('restore', () => updateMessage({ folder: home })));
-  if (message.direction === 'received') actions.append(link(t('download'), path + '/raw'));
+  actions.append(link(t('download'), path + '/raw'));
   const metadata = node('div', 'message-meta');
   metadata.append(node('span', '', t('from') + ' · ' + message.sender),
     node('span', '', t('to') + ' · ' + message.recipient), node('time', '', dateLabel(message.received_at, true)));
@@ -270,7 +274,32 @@ function renderDetail() {
     thread.append(list);
     detail.append(thread);
   }
-  detail.append(metadata, node('p', 'message-body', message.body));
+  detail.append(metadata);
+  if (message.direction === 'received') {
+    const readerActions = node('div', 'actions reader-actions');
+    readerActions.append(button(readerMode === 'html' ? 'viewText' : 'viewHtml', () => {
+      readerMode = readerMode === 'html' ? 'text' : 'html';
+      remoteImages = false;
+      renderDetail();
+      $('reader').querySelector('.reader-actions button')?.focus();
+    }));
+    if (readerMode === 'html') {
+      readerActions.append(button(remoteImages ? 'blockImages' : 'loadImages', () => {
+        remoteImages = !remoteImages;
+        renderDetail();
+        $('reader').querySelectorAll('.reader-actions button')[1]?.focus();
+      }));
+    }
+    detail.append(readerActions);
+  }
+  if (readerMode === 'html' && message.direction === 'received') {
+    const frame = node('iframe', 'message-html');
+    frame.title = t('viewHtml');
+    frame.src = path + '/html' + (remoteImages ? '?images=1' : '');
+    frame.setAttribute('sandbox', 'allow-popups allow-popups-to-escape-sandbox');
+    frame.referrerPolicy = 'no-referrer';
+    detail.append(frame);
+  } else detail.append(node('p', 'message-body', message.body));
   if (message.attachments.length) {
     const attachments = node('div', 'actions');
     attachments.setAttribute('aria-label', t('attachments'));
@@ -293,6 +322,10 @@ async function openMessage(id, focus = false) {
       renderMailboxPicker();
       void loadList();
       void loadImapStatus();
+    }
+    if (opened?.id !== message.id) {
+      readerMode = 'text';
+      remoteImages = false;
     }
     opened = message;
     conversation = thread?.items ?? [];

@@ -29,7 +29,7 @@ Create a separate Cloudflare Access service token per integration and allow it w
 }
 ```
 
-Available scopes are `read` (list and fetch mail or attachments), `manage` (read-state and folder changes), `import` (ingest MIME), `send` (submit outbound mail), and `sync` (report IMAP status). Specify the mailbox explicitly for any token whose grant excludes the default mailbox. Drafts, deployment diagnostics, Web Push management, and webhook logs remain owner-only.
+Available scopes are `read` (list and fetch mail or attachments), `manage` (read-state and folder changes), `import` (ingest MIME), `send` (submit outbound mail), `sync` (report IMAP status), `backup` (enumerate the archive and fetch MIME), and `restore` (restore archived messages). Specify the mailbox explicitly for any token whose grant excludes the default mailbox. Drafts, deployment diagnostics, Web Push management, and webhook logs remain owner-only.
 
 For existing deployments, setting `vars.ACCESS_SERVICE_SCOPES` disables the legacy full-access `ACCESS_SERVICE_ID` path. Include the Access client ID in the new map before using it. Leave the map unset only when intentionally retaining the original full-access token. JustMail stores only client IDs and their grants. Rotate or revoke credentials in Cloudflare Access.
 
@@ -92,3 +92,5 @@ Drafts are available to the signed-in owner. Create a draft with a UUID v4 and r
 Read configured mailboxes and their aliases in `GET /api/v1/session`. When sending, optional `from` must be the selected mailbox's primary address or a send-enabled alias. Imports can specify `X-Envelope-To` for a known configured delivery address. IMAP connectors report status to `POST /api/v1/connectors/imap`, and owner sessions read it with the mailbox ID in the query. See [Mailbox setup](mailboxes.md) for transport and alias behavior.
 
 For outbound notifications to an integration, use [signed new-mail webhooks](webhooks.md).
+
+The [archive guide](archive.md) documents checked export and restore. The HTML reader shares the same mailbox read permissions as a message and blocks remote images by default.

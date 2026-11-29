@@ -1,4 +1,5 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import PostalMime from 'postal-mime';
 import { expect, test } from '@playwright/test';
 import { eml, from, importMail, origin, to } from './fixtures.js';
 
@@ -109,6 +110,11 @@ test('multipart send persists binary attachments and fingerprints file content',
   expect(download.headers()['content-disposition']).toBe("attachment; filename*=UTF-8''r%C3%A9ponse.bin");
   expect(await download.body()).toEqual(content);
   expect((await request.get(path + '/attachments/2')).status()).toBe(404);
+  const mime = await request.get(path + '/raw');
+  expect(mime.status()).toBe(200);
+  const original = await PostalMime.parse(await mime.body());
+  expect(original.subject).toBe('Attached ' + id);
+  expect(Buffer.from(original.attachments[0].content)).toEqual(content);
 });
 
 test('outgoing attachment limits reject invalid files before creating a Sent record', async ({ request }) => {
@@ -233,4 +239,25 @@ test('provider imports route to their selected mailbox and expose sync status', 
   const send = await request.post('/api/v1/send', { headers: { ...origin, 'Idempotency-Key': randomUUID() },
     data: { to: from, subject: 'Provider reply', text: 'Test', replyTo: id } });
   expect(await send.json()).toEqual({ error: 'smtp_unconfigured' });
+});
+
+test('restoring into Cloudflare storage preserves exact MIME, folder and read state', async ({ request }) => {
+  const tag = randomUUID();
+  const mime = eml('Restored ' + tag, 'restore-' + tag);
+  const id = createHash('sha256').update(mime).digest('hex');
+  const record = { id, checksum: id, folder: 'archive', is_read: 1, direction: 'received',
+    sender: from, recipient: to, received_at: Date.now(), thread_refs: ['<restore-' + tag + '@example.com>'] };
+  const restore = () => {
+    const multipart = new FormData();
+    multipart.set('record', JSON.stringify(record));
+    multipart.set('message', new Blob([mime], { type: 'message/rfc822' }), id + '.eml');
+    return request.post('/api/v1/backup/restore', { headers: origin, multipart });
+  };
+  const restored = await restore();
+  expect(restored.status(), await restored.text()).toBe(201);
+  expect((await restore()).status()).toBe(200);
+  const fresh = await request.get('/api/v1/messages/' + id);
+  expect(await fresh.json()).toMatchObject({ folder: 'archive', is_read: 1, received_at: record.received_at });
+  const original = await request.get('/api/v1/messages/' + id + '/raw');
+  expect(await original.text()).toBe(mime);
 });

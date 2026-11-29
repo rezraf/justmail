@@ -15,7 +15,8 @@
     "test:e2e": "playwright test",
     "lint": "eslint .",
     "check:api": "node scripts/check-api.mjs",
-    "imap:sync": "node scripts/imap-sync.mjs"
+    "imap:sync": "node scripts/imap-sync.mjs",
+    "mail:archive": "node scripts/mail-archive.mjs"
   },
   "dependencies": {
     "@block65/webcrypto-web-push": "^2.0.0",
@@ -24,7 +25,8 @@
     "imapflow": "^2.12.2",
     "jose": "^6.2.18",
     "nodemailer": "^10.6.1",
-    "postal-mime": "^4.2.1"
+    "postal-mime": "^4.2.1",
+    "sanitize-html": "^2.18.2"
   },
   "devDependencies": {
     "@apidevtools/swagger-parser": "^13.1.0",
