@@ -132,3 +132,10 @@ test('outgoing attachment limits reject invalid files before creating a Sent rec
   expect(await tooMany.json()).toEqual({ error: 'attachment_limit' });
   expect((await request.get('/api/v1/messages/' + key)).status()).toBe(404);
 });
+
+test('deployment diagnostics report readiness without exposing mailbox content', async ({ request }) => {
+  const response = await request.get('/api/v1/diagnostics');
+  expect(response.status()).toBe(200);
+  expect(response.headers()['cache-control']).toContain('no-store');
+  expect(await response.json()).toEqual({ database: true, storage: true, sender: true, push: false });
+});

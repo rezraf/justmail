@@ -1,19 +1,57 @@
 import { parseArgs } from 'node:util';
 import { writeFile, readFile } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
+import { createInterface } from 'node:readline';
 import { resolve } from 'node:path';
 
 const { values } = parseArgs({ options: {
   host: { type: 'string' }, mailbox: { type: 'string' }, owner: { type: 'string' },
   team: { type: 'string' }, aud: { type: 'string' }, name: { type: 'string', default: 'justmail' },
   'service-id': { type: 'string' }, 'config-only': { type: 'boolean' }, 'secrets-file': { type: 'string' },
-  help: { type: 'boolean' },
+  wizard: { type: 'boolean' }, help: { type: 'boolean' },
 } });
 
 const usage = 'npm run setup -- --host mail.example.com --mailbox me@example.com --owner login@example.com --team example.cloudflareaccess.com --aud YOUR_ACCESS_AUD';
 if (values.help) {
-  console.log(usage);
+  console.log('npm run setup -- --wizard\n' + usage);
   process.exit();
+}
+if (values.wizard) {
+  const prompts = createInterface({ input: process.stdin, output: process.stdout });
+  const lines = prompts[Symbol.asyncIterator]();
+  async function ask(label) {
+    process.stdout.write(label + ' ');
+    const response = await lines.next();
+    if (response.done) throw new Error('Setup input ended before all answers were provided.');
+    return response.value.trim();
+  }
+  try {
+    console.log('Create a Cloudflare Access application for the web hostname before deploying.');
+    for (const [key, label] of [
+      ['host', 'Web hostname (mail.example.com):'],
+      ['mailbox', 'Mailbox address (me@example.com):'],
+      ['owner', 'Access sign-in email:'],
+      ['team', 'Access team hostname (team.cloudflareaccess.com):'],
+      ['aud', 'Access application audience tag:'],
+    ]) {
+      if (!values[key]) values[key] = await ask(label);
+    }
+    if (!process.argv.some(value => value === '--name' || value.startsWith('--name='))) {
+      values.name = (await ask('Worker and storage name [justmail]:')) || values.name;
+    }
+    if (!values['service-id']) {
+      values['service-id'] = await ask('Access service client ID [optional]:');
+    }
+    if (!values['config-only']) {
+      values['config-only'] = !/^yes$/i.test(await ask('Deploy to Cloudflare now? [type yes to deploy, Enter to save locally]'));
+    }
+  } catch (error) {
+    console.error(error.message);
+    process.exitCode = 1;
+  } finally {
+    prompts.close();
+  }
+  if (process.exitCode) process.exit(process.exitCode);
 }
 const hostname = /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z0-9]+$/;
 const mailbox = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i;

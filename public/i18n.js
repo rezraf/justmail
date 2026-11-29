@@ -1,5 +1,14 @@
 export const catalog = {
   "en": {
+    "deploymentChecks": "Deployment checks",
+    "checksHint": "Check storage and configuration before testing an email or push on this device.",
+    "runChecks": "Run checks",
+    "check_database": "Mailbox database",
+    "check_storage": "File storage",
+    "check_sender": "Sending binding",
+    "check_push": "Web Push keys",
+    "checkReady": "Ready",
+    "checkNeedsAttention": "Check setup",
     "attachFiles": "Attach files",
     "attachmentLimits": "Up to {count} files and {size} MiB total.",
     "removeFile": "Remove",
@@ -66,6 +75,15 @@ export const catalog = {
     "request_failed": "The request failed. Try again."
   },
   "ru": {
+    "deploymentChecks": "Проверка установки",
+    "checksHint": "Проверьте хранилище и настройки перед тестом почты или уведомления на этом устройстве.",
+    "runChecks": "Запустить проверку",
+    "check_database": "База ящика",
+    "check_storage": "Хранилище файлов",
+    "check_sender": "Подключение отправки",
+    "check_push": "Ключи Web Push",
+    "checkReady": "Готово",
+    "checkNeedsAttention": "Проверьте настройку",
     "attachFiles": "Прикрепить файлы",
     "attachmentLimits": "До {count} файлов, всего до {size} МиБ.",
     "removeFile": "Удалить",
@@ -132,6 +150,15 @@ export const catalog = {
     "request_failed": "Не удалось выполнить запрос. Попробуйте ещё раз."
   },
   "es": {
+    "deploymentChecks": "Comprobar instalación",
+    "checksHint": "Revisa el almacenamiento y la configuración antes de probar un correo o una notificación.",
+    "runChecks": "Ejecutar comprobaciones",
+    "check_database": "Base de datos del buzón",
+    "check_storage": "Almacenamiento de archivos",
+    "check_sender": "Conexión de envío",
+    "check_push": "Claves Web Push",
+    "checkReady": "Listo",
+    "checkNeedsAttention": "Revisar configuración",
     "attachFiles": "Adjuntar archivos",
     "attachmentLimits": "Hasta {count} archivos y {size} MiB en total.",
     "removeFile": "Quitar",
@@ -198,6 +225,15 @@ export const catalog = {
     "request_failed": "La solicitud falló. Inténtalo de nuevo."
   },
   "de": {
+    "deploymentChecks": "Installation prüfen",
+    "checksHint": "Prüfe Speicher und Konfiguration, bevor du E-Mail oder Push testest.",
+    "runChecks": "Prüfung starten",
+    "check_database": "Postfachdatenbank",
+    "check_storage": "Dateispeicher",
+    "check_sender": "Versandverbindung",
+    "check_push": "Web-Push-Schlüssel",
+    "checkReady": "Bereit",
+    "checkNeedsAttention": "Einrichtung prüfen",
     "attachFiles": "Dateien anhängen",
     "attachmentLimits": "Bis zu {count} Dateien und insgesamt {size} MiB.",
     "removeFile": "Entfernen",

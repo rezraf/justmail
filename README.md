@@ -52,9 +52,13 @@ curl -X POST 'http://localhost:8787/cdn-cgi/local/email?from=sender%40example.co
      --aud YOUR_ACCESS_APPLICATION_AUDIENCE
    ```
 
+   For prompted setup, run `npm run setup -- --wizard`. Enter saves the generated configuration locally. Type `yes` at the deploy prompt to publish it.
+
 4. In Email Routing, create a rule for the mailbox address and choose **Send to a Worker → justmail**. Visit the web hostname and send a test email to your mailbox. Outbound delivery to arbitrary recipients requires Workers Paid. Workers Free supports sending to verified destination addresses. See [Cloudflare Email Service](https://developers.cloudflare.com/email-service/).
 
 For each independent installation, use a distinct `--name` for the Worker and storage resources. For manual deployment and upgrades, keep the generated `wrangler.production.json` and run [the deployment commands](docs/deployment.md).
+
+After deploying, open **Settings → Deployment checks**. Follow the [live smoke test](docs/deployment.md#live-smoke-test) to confirm that email and notifications actually arrive.
 
 ### Web Push
 

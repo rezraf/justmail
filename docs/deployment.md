@@ -16,6 +16,18 @@ The first deployment normally provisions the bindings before applying the initia
 
 If you configured Web Push, keep using the same VAPID key pair during upgrades. To configure keys during an initial setup, add `--secrets-file .dev.vars.push.json` to the setup command. If you rotate keys, remove and re-enable the browser’s subscription.
 
+## Live smoke test
+
+Use an external test mailbox that you control and a unique subject such as `JustMail smoke 2026-11-30T12:00Z`.
+
+1. Open the web hostname in a private window and complete the Cloudflare Access sign-in as the configured owner. Confirm the expected mailbox address appears.
+2. In **Settings → Deployment checks**, run the read-only checks. A green database check confirms the mailbox schema is reachable. The storage check confirms the R2 bucket can be listed. The sender and Push rows indicate configuration is present.
+3. From the external mailbox, send your test message to the configured address. Refresh the JustMail inbox, search for its full subject and open it. If it does not arrive, look for the event in [Email Routing activity](https://developers.cloudflare.com/email-service/observability/logs/) and verify the routing rule points to this Worker.
+4. Reply from JustMail. Confirm the reply appears in Sent, Email Sending records acceptance, and the external mailbox receives the reply in the same conversation. For a free Workers plan, use a destination verified in the Cloudflare account.
+5. In the desktop browser, enable Web Push in Settings, send the built-in test notification and confirm that the OS displays it. On iOS or iPadOS, install JustMail from Safari using **Add to Home Screen**, open the installed app, then enable and test Web Push there. Send a second external test email with JustMail closed. Open the OS notification and verify that it navigates to the message after Access sign-in if required.
+
+Record the deployment version, timestamp, reached stages and any provider status or HTTP code. Keep real subjects, addresses, message contents, credentials and push endpoints out of shared evidence. A test notification accepted by the push service confirms provider acceptance. Check the actual device for delivery.
+
 ## Data and limits
 
 - D1 stores message text, metadata, folder/read state, outbound submission state and registered push devices. R2 stores original MIME for received and imported mail, along with outgoing attachment files. Leave public bucket access disabled.
