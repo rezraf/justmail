@@ -1,8 +1,8 @@
 import { catalog } from './i18n.js';
 import { maxAttachments, maxAttachmentBytes, maxAttachmentMiB } from './attachment-limits.js';
+import { apiRoot, demoMode, request } from './transport.js';
 
 const $ = id => document.getElementById(id);
-const apiRoot = '/api/v1';
 let locale = 'en';
 let folder = 'inbox';
 let session = {};
@@ -77,7 +77,7 @@ function applyLocale() {
 }
 
 async function api(path, options = {}) {
-  const response = await fetch(apiRoot + path, { ...options, cache: 'no-store', redirect: 'manual' });
+  const response = await request(path, options);
   if (response.type === 'opaqueredirect' || response.status === 401) throw new Error('authentication_required');
   if (response.status === 204) return null;
   const result = await response.json().catch(() => { throw new Error('request_failed'); });
@@ -258,7 +258,7 @@ function renderDetail() {
   if (!opened) {
     const empty = node('div', 'empty');
     const icon = node('img');
-    icon.src = '/icon-192.png';
+    icon.src = './icon-192.png';
     icon.alt = '';
     empty.append(icon, node('h2', '', t('pick')));
     $('reader').replaceChildren(empty);
@@ -275,7 +275,7 @@ function renderDetail() {
   if (message.folder !== 'archive') actions.append(button('moveArchive', () => updateMessage({ folder: 'archive' })));
   if (message.folder !== 'trash') actions.append(button('moveTrash', () => updateMessage({ folder: 'trash' })));
   if (message.folder !== home) actions.append(button('restore', () => updateMessage({ folder: home })));
-  actions.append(link(t('download'), path + '/raw'));
+  if (!demoMode) actions.append(link(t('download'), path + '/raw'));
   const metadata = node('div', 'message-meta');
   metadata.append(node('span', '', t('from') + ' · ' + message.sender),
     node('span', '', t('to') + ' · ' + message.recipient), node('time', '', dateLabel(message.received_at, true)));
@@ -299,7 +299,7 @@ function renderDetail() {
     detail.append(thread);
   }
   detail.append(metadata);
-  if (message.direction === 'received') {
+  if (!demoMode && message.direction === 'received') {
     const readerActions = node('div', 'actions reader-actions');
     readerActions.append(button(readerMode === 'html' ? 'viewText' : 'viewHtml', () => {
       readerMode = readerMode === 'html' ? 'text' : 'html';
@@ -630,7 +630,7 @@ $('compose-form').addEventListener('submit', async event => {
         renderDetail();
       }
     }
-    showStatus('notice', 'sentAccepted');
+    showStatus('notice', demoMode ? 'demoSent' : 'sentAccepted');
   } catch (error) {
     showError('send-status', error);
   } finally {
@@ -822,6 +822,8 @@ $('language').addEventListener('change', event => {
 });
 
 async function start() {
+  $('demo-banner').hidden = !demoMode;
+  if (demoMode) document.querySelectorAll('[data-live-only]').forEach(element => { element.hidden = true; });
   applyLocale();
   try {
     session = await api('/session');
@@ -832,13 +834,14 @@ async function start() {
     await loadList();
     const target = new URL(location.href).searchParams.get('message');
     if (/^[a-f0-9]{64}$/.test(target ?? '')) void openMessage(target);
+    else if (demoMode && items.length && matchMedia('(min-width: 721px)').matches) void openMessage(items[0].id);
   } catch (error) {
     listStatus = '';
     renderList();
     showError('notice', error);
   }
 
-  if ('serviceWorker' in navigator && session.address) {
+  if (!demoMode && 'serviceWorker' in navigator && session.address) {
     try {
       await navigator.serviceWorker.register('/sw.js');
       registration = await navigator.serviceWorker.ready;
