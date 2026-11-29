@@ -122,3 +122,9 @@ dialog .attachment-picker { position: relative; width: fit-content; display: inl
 .conversation ul { margin: 0; padding: 0 0 8px; list-style: none; display: grid; gap: 4px; }
 .conversation button { max-width: 100%; text-align: left; overflow-wrap: anywhere; }
 #draft-status { color: var(--muted); font-size: 14px; }
+
+#mailbox-picker { max-width: 100%; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 6px; }
+.sync-status { color: var(--muted); margin: 0; padding: 6px 16px; border-bottom: 1px solid var(--border); font-size: 13px; }
+@media (max-width: 720px) {
+  #mailbox-picker { max-width: min(42vw, 200px); font-size: 13px; }
+}

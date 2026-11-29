@@ -3,7 +3,8 @@ import { mkdir, readFile, rename, rmdir, unlink, writeFile } from 'node:fs/promi
 import { dirname, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { ImapFlow } from 'imapflow';
-import { emailPattern, maxRawSize } from '../src/mail.js';
+import { maxRawSize } from '../src/mail.js';
+import { emailPattern, mailboxIdPattern } from '../src/mailboxes.js';
 
 const maxUid = 4_294_967_295;
 const loopbackHosts = new Set(['localhost', '127.0.0.1', '[::1]']);
@@ -58,7 +59,12 @@ function configuration() {
     headers['CF-Access-Client-Secret'] = env.JUSTMAIL_ACCESS_CLIENT_SECRET;
   }
   const folder = env.IMAP_FOLDER || 'INBOX';
-  const identity = createHash('sha256').update(JSON.stringify([env.IMAP_HOST.toLowerCase(), port, env.IMAP_USER, folder, url.origin])).digest('hex');
+  const mailbox = env.JUSTMAIL_MAILBOX;
+  if (mailbox && !mailboxIdPattern.test(mailbox)) throw new SyncError('JUSTMAIL_MAILBOX must be a configured mailbox ID.');
+  if (mailbox) headers['X-Mailbox'] = mailbox;
+  const identityParts = [env.IMAP_HOST.toLowerCase(), port, env.IMAP_USER, folder, url.origin];
+  if (mailbox && mailbox !== 'default') identityParts.push(mailbox);
+  const identity = createHash('sha256').update(JSON.stringify(identityParts)).digest('hex');
   return {
     imap: {
       host: env.IMAP_HOST, port, secure: true, logger: false, disableAutoIdle: true,
@@ -67,7 +73,7 @@ function configuration() {
       auth: { user: env.IMAP_USER, pass: env.IMAP_PASSWORD },
     },
     folder, identity, limit, reset: options.reset, path: resolve(options.state),
-    endpoint: new URL('/api/v1/import', url), headers, fallbackFrom: env.IMAP_FALLBACK_FROM,
+    endpoint: new URL('/api/v1/import', url), statusEndpoint: new URL('/api/v1/connectors/imap', url), mailbox, headers, fallbackFrom: env.IMAP_FALLBACK_FROM,
   };
 }
 
@@ -174,7 +180,9 @@ async function syncMailbox(config, client, previous) {
     await saveCheckpoint(config.path, checkpoint);
   }
 
-  console.log(`Imported ${imported}, already present ${existing}, remaining in scan ${Math.max(0, uids.length - config.limit)}.`);
+  const remaining = Math.max(0, uids.length - config.limit);
+  console.log(`Imported ${imported}, already present ${existing}, remaining in scan ${remaining}.`);
+  return { imported, existing, remaining };
 }
 
 async function run(config) {
@@ -197,7 +205,7 @@ async function run(config) {
     try {
       await client.connect();
       const lock = await client.getMailboxLock(config.folder, { readOnly: true });
-      try { await syncMailbox(config, client, previous); }
+      try { return await syncMailbox(config, client, previous); }
       finally { lock.release(); }
     } finally {
       if (client.usable) await client.logout().catch(() => {});
@@ -208,10 +216,27 @@ async function run(config) {
   }
 }
 
+async function report(config, state, counts = { imported: 0, existing: 0, remaining: 0 }) {
+  if (!config?.mailbox) return;
+  try {
+    const response = await fetch(config.statusEndpoint, {
+      method: 'POST', headers: { ...config.headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mailbox: config.mailbox, state, ...counts }),
+      signal: AbortSignal.timeout(5000), redirect: 'error',
+    });
+    await response.body?.cancel();
+    if (response.status !== 204) throw new Error('Status endpoint rejected report');
+  } catch {
+    console.warn('Could not update the JustMail sync status.');
+  }
+}
+
+let config;
 try {
-  const config = configuration();
-  if (config) await run(config);
+  config = configuration();
+  if (config) await report(config, 'completed', await run(config));
 } catch (error) {
+  await report(config, 'failed');
   console.error(error instanceof SyncError ? error.message : 'IMAP sync failed. Check TLS, credentials and the selected folder, then retry.');
   process.exitCode = 1;
 }

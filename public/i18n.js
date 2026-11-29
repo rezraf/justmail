@@ -1,5 +1,12 @@
 export const catalog = {
   "en": {
+    "selectMailbox": "Mailbox",
+    "syncNotRun": "IMAP sync has not reported a result yet.",
+    "syncCompleted": "IMAP synced {date} · {count} remaining in scan",
+    "syncFailed": "IMAP sync failed on {date}. Check the connector log.",
+    "mailbox_missing": "This mailbox is unavailable.",
+    "invalid_sender": "This sender is not enabled for the selected mailbox.",
+    "smtp_unconfigured": "SMTP credentials are missing for this mailbox.",
     "drafts": "Drafts",
     "draftSaving": "Saving draft…",
     "draftSaved": "Draft saved",
@@ -82,6 +89,13 @@ export const catalog = {
     "request_failed": "The request failed. Try again."
   },
   "ru": {
+    "selectMailbox": "Ящик",
+    "syncNotRun": "IMAP пока не сообщил результат синхронизации.",
+    "syncCompleted": "IMAP: {date} · осталось писем: {count}",
+    "syncFailed": "Сбой IMAP: {date}. Проверьте журнал подключения.",
+    "mailbox_missing": "Этот ящик недоступен.",
+    "invalid_sender": "Отправка с этого адреса для выбранного ящика отключена.",
+    "smtp_unconfigured": "Для этого ящика не настроены учётные данные SMTP.",
     "drafts": "Черновики",
     "draftSaving": "Сохранение черновика…",
     "draftSaved": "Черновик сохранён",
@@ -164,6 +178,13 @@ export const catalog = {
     "request_failed": "Не удалось выполнить запрос. Попробуйте ещё раз."
   },
   "es": {
+    "selectMailbox": "Buzón",
+    "syncNotRun": "IMAP aún no ha informado un resultado.",
+    "syncCompleted": "IMAP sincronizado {date} · quedan {count}",
+    "syncFailed": "La sincronización IMAP falló el {date}. Revisa el registro.",
+    "mailbox_missing": "Este buzón no está disponible.",
+    "invalid_sender": "Este remitente no está habilitado para el buzón.",
+    "smtp_unconfigured": "Faltan las credenciales SMTP para este buzón.",
     "drafts": "Borradores",
     "draftSaving": "Guardando borrador…",
     "draftSaved": "Borrador guardado",
@@ -246,6 +267,13 @@ export const catalog = {
     "request_failed": "La solicitud falló. Inténtalo de nuevo."
   },
   "de": {
+    "selectMailbox": "Postfach",
+    "syncNotRun": "Für die IMAP-Synchronisierung liegt noch kein Ergebnis vor.",
+    "syncCompleted": "IMAP synchronisiert am {date} · noch {count} in der Liste",
+    "syncFailed": "IMAP-Synchronisierung am {date} fehlgeschlagen. Prüfe das Protokoll.",
+    "mailbox_missing": "Dieses Postfach ist nicht verfügbar.",
+    "invalid_sender": "Dieser Absender ist für dieses Postfach nicht freigegeben.",
+    "smtp_unconfigured": "Für dieses Postfach fehlen SMTP-Zugangsdaten.",
     "drafts": "Entwürfe",
     "draftSaving": "Entwurf wird gespeichert…",
     "draftSaved": "Entwurf gespeichert",

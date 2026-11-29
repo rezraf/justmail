@@ -1,6 +1,6 @@
 # Integrate with JustMail
 
-Every endpoint is scoped to the mailbox configured for the deployment. API responses have `Cache-Control: private, no-store`. See [OpenAPI](openapi.yaml) for endpoints and response shapes.
+By default, mailbox list, import and send operations use the deployment’s default mailbox. Use `mailbox` on message and draft list queries, `X-Mailbox` on imports and `mailbox` when sending to select another configured mailbox. For replies JustMail can infer the mailbox from the original message. API responses have `Cache-Control: private, no-store`. See [OpenAPI](openapi.yaml) for endpoints and response shapes.
 
 ## Authenticate a backend
 
@@ -69,3 +69,7 @@ If the response is `503 attachment_storage_failed`, Email Sending was not called
 The message search matches addresses, subjects and previews and finds word sequences in the full stored text. `GET /api/v1/messages/{id}/thread` lists related messages across folders, oldest first. The link is based on email references and JustMail replies.
 
 Drafts are available to the signed-in owner. Create a draft with a UUID v4 and revision zero, then reuse the current revision to save or discard it. A stale revision returns `409 draft_conflict`. To send a saved draft, set `draftId`, `draftRevision` and use the draft ID as the idempotency key. Provider acceptance removes that revision. Files selected in Compose remain in that browser until sending.
+
+## Mailbox routing
+
+Read configured mailboxes and their aliases in `GET /api/v1/session`. When sending, optional `from` must be the selected mailbox's primary address or a send-enabled alias. Imports can specify `X-Envelope-To` for a known configured delivery address. IMAP connectors report status to `POST /api/v1/connectors/imap`, and owner sessions read it with the mailbox ID in the query. See [Mailbox setup](mailboxes.md) for transport and alias behavior.

@@ -2,6 +2,8 @@
 
 The [quick start](../README.md#deploy-to-cloudflare) configures the Worker, Access, inbound routing and sending. The web hostname must be covered by the Access application from its root. JustMail verifies the signed Access JWT on every asset and API request, including issuer, audience, expiry and mailbox identity. Deploying the production entry point without the correct Access values fails closed.
 
+To use several addresses or a provider account with IMAP and SMTP, follow the [mailbox configuration guide](mailboxes.md).
+
 ## Manual setup and upgrades
 
 Run `npm run setup` with the quick-start options and add `--config-only` to write configuration without contacting Cloudflare. Once the bindings exist, review and apply database migrations before publishing a new Worker version:
@@ -22,8 +24,8 @@ Use an external test mailbox that you control and a unique subject such as `Just
 
 1. Open the web hostname in a private window and complete the Cloudflare Access sign-in as the configured owner. Confirm the expected mailbox address appears.
 2. In **Settings → Deployment checks**, run the read-only checks. A green database check confirms the mailbox schema is reachable. The storage check confirms the R2 bucket can be listed. The sender and Push rows indicate configuration is present.
-3. From the external mailbox, send your test message to the configured address. Refresh the JustMail inbox, search for its full subject and open it. If it does not arrive, look for the event in [Email Routing activity](https://developers.cloudflare.com/email-service/observability/logs/) and verify the routing rule points to this Worker.
-4. Reply from JustMail. Confirm the reply appears in Sent, Email Sending records acceptance, and the external mailbox receives the reply in the same conversation. For a free Workers plan, use a destination verified in the Cloudflare account.
+3. From the external mailbox, send your test message to the configured address. Refresh the JustMail inbox, search for its full subject and open it. For a provider mailbox, run its IMAP connector and check the mailbox sync status. For a Cloudflare mailbox, look for the event in [Email Routing activity](https://developers.cloudflare.com/email-service/observability/logs/) and verify the routing rule points to this Worker.
+4. Reply from JustMail. Confirm the reply appears in Sent and the external mailbox receives it. For Cloudflare mailboxes, verify Email Sending activity. For provider mailboxes, verify acceptance at the SMTP provider when its activity log is available. For a free Workers plan, use a destination verified in the Cloudflare account.
 5. In the desktop browser, enable Web Push in Settings, send the built-in test notification and confirm that the OS displays it. On iOS or iPadOS, install JustMail from Safari using **Add to Home Screen**, open the installed app, then enable and test Web Push there. Send a second external test email with JustMail closed. Open the OS notification and verify that it navigates to the message after Access sign-in if required.
 
 Record the deployment version, timestamp, reached stages and any provider status or HTTP code. Keep real subjects, addresses, message contents, credentials and push endpoints out of shared evidence. A test notification accepted by the push service confirms provider acceptance. Check the actual device for delivery.
