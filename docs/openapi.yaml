@@ -29,6 +29,27 @@ paths:
                   address: { type: string, format: email }
                   pushKey: { type: string, nullable: true }
         '401': { $ref: '#/components/responses/Unauthorized' }
+  /diagnostics:
+    get:
+      operationId: checkDeployment
+      summary: Check mailbox storage and configured capabilities as the owner
+      security:
+        - accessSession: []
+      responses:
+        '200':
+          description: Read-only checks for the signed-in owner. Sender and push indicate configuration presence.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [database, storage, sender, push]
+                properties:
+                  database: { type: boolean }
+                  storage: { type: boolean }
+                  sender: { type: boolean }
+                  push: { type: boolean }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
   /messages:
     get:
       operationId: listMessages

@@ -75,6 +75,11 @@
       <div class="setting"><h3 data-t="importMail">Import an email</h3><input type="file" id="import-file" accept=".eml,message/rfc822" hidden>
         <button class="quiet" id="import-button" data-t="chooseEml">Choose .eml file</button>
       </div>
+      <div class="setting"><h3 data-t="deploymentChecks">Deployment checks</h3>
+        <p data-t="checksHint">Check storage and configuration before testing an email or push on this device.</p>
+        <button class="quiet" id="check-deployment" data-t="runChecks">Run checks</button>
+        <ul id="diagnostic-results" aria-live="polite" hidden></ul>
+      </div>
       <p id="settings-status" role="status" hidden></p>
     </div>
   </dialog>

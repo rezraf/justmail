@@ -101,6 +101,20 @@ export function createApp(authenticate = authorize) {
     pushKey: c.get('identity').email && vapidConfig(c.env) ? c.env.VAPID_PUBLIC_KEY : null,
   }));
 
+  api.get('/diagnostics', async c => {
+    if (!c.get('identity').email) return error(c, 403, 'owner_required');
+    const [database, storage] = await Promise.allSettled([
+      Promise.resolve().then(() => c.env.DB.prepare('SELECT id FROM messages LIMIT 1').first()),
+      Promise.resolve().then(() => c.env.MAIL.list({ prefix: 'raw/', limit: 1 })),
+    ]);
+    return c.json({
+      database: database.status === 'fulfilled',
+      storage: storage.status === 'fulfilled',
+      sender: typeof c.env.EMAIL?.send === 'function',
+      push: Boolean(vapidConfig(c.env)),
+    });
+  });
+
   api.get('/messages', async c => {
     const folder = c.req.query('folder') ?? 'inbox';
     const q = (c.req.query('q') ?? '').trim().toLowerCase();

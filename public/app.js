@@ -13,6 +13,7 @@ let requestNumber = 0;
 let detailNumber = 0;
 let listStatus = 'loading';
 let registration;
+let diagnostics;
 let subscription;
 let replyTo;
 let submission;
@@ -59,6 +60,7 @@ function applyLocale() {
   renderDetail();
   renderPush();
   renderComposeAttachments();
+  renderDiagnostics();
 }
 
 async function api(path, options = {}) {
@@ -386,6 +388,30 @@ $('push-test').addEventListener('click', async event => {
     showStatus('settings-status', 'testAccepted');
   } catch (error) { showError('settings-status', error); }
   finally { control.disabled = false; }
+});
+
+function renderDiagnostics() {
+  const list = $('diagnostic-results');
+  list.hidden = !diagnostics;
+  if (!diagnostics) return;
+  list.replaceChildren(...Object.entries(diagnostics).map(([key, ready]) =>
+    node('li', '', t('check_' + key) + ' · ' + t(ready ? 'checkReady' : 'checkNeedsAttention'))));
+}
+
+$('check-deployment').addEventListener('click', async event => {
+  const button = event.currentTarget;
+  button.disabled = true;
+  showStatus('settings-status', 'loading');
+  try {
+    diagnostics = await api('/diagnostics');
+    showStatus('settings-status');
+  } catch (error) {
+    diagnostics = null;
+    showError('settings-status', error);
+  } finally {
+    renderDiagnostics();
+    button.disabled = false;
+  }
 });
 
 $('import-button').addEventListener('click', () => $('import-file').click());
