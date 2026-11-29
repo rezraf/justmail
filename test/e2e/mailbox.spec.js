@@ -23,6 +23,8 @@ test('reads, replies to and archives mail', async ({ page, request, isMobile }) 
   });
   await compose.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(page.getByText('Mail accepted for sending.')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Conversation' })).toBeVisible();
+  await expect(page.getByRole('article').getByRole('button', { name: 'Re: ' + subject + ' · me@example.com' })).toBeVisible();
 
   await page.locator('#reader').getByRole('button', { name: 'Archive', exact: true }).click();
   await expect(page.getByRole('heading', { name: subject })).toHaveCount(0);
@@ -89,4 +91,25 @@ test('Compose adds and removes files and Sent downloads the chosen attachment', 
   await expect(attachment).toBeVisible();
   const file = await page.request.get(await attachment.getAttribute('href'));
   expect(await file.body()).toEqual(content);
+});
+
+test('autosaved draft can be reopened in a fresh browser page', async ({ page, context }) => {
+  const subject = 'Resume ' + randomUUID();
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Compose' }).click();
+  const editor = page.getByRole('dialog');
+  await editor.getByLabel('To', { exact: true }).fill('sender@example.com');
+  await editor.getByLabel('Subject').fill(subject);
+  await editor.getByLabel('Message', { exact: true }).fill('I will finish this later.');
+  await expect(editor.getByText('Draft saved', { exact: true })).toBeVisible();
+
+  const reopened = await context.newPage();
+  await reopened.goto('/');
+  await reopened.getByRole('navigation').getByRole('button', { name: 'Drafts' }).click();
+  await reopened.getByRole('searchbox').fill(subject);
+  await reopened.getByRole('button', { name: new RegExp(subject) }).click();
+  const restored = reopened.getByRole('dialog');
+  await expect(restored.getByLabel('Message', { exact: true })).toHaveValue('I will finish this later.');
+  await restored.getByRole('button', { name: 'Discard draft' }).click();
+  await expect(reopened.getByRole('button', { name: new RegExp(subject) })).toHaveCount(0);
 });

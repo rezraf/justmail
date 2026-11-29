@@ -1,5 +1,7 @@
 import { Hono } from 'hono';
 import { authorize } from './auth.js';
+import { searchPhrase } from './conversations.js';
+import { draftFields, saveDraft, validRevision } from './drafts.js';
 import { attachmentKey, checkAttachments } from './attachments.js';
 import { maxAttachmentBytes } from '../public/attachment-limits.js';
 import { emailPattern, ingest, maxRawSize, parseMail, readLimited, submit } from './mail.js';
@@ -8,7 +10,7 @@ import { notify, validateSubscription, vapidConfig } from './push.js';
 const folders = new Set(['inbox', 'sent', 'archive', 'trash']);
 const messageId = /^(?:[a-f0-9]{64}|[a-f0-9-]{36})$/;
 const sendKey = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
-const messageFields = ['to', 'subject', 'text', 'replyTo'];
+const messageFields = ['to', 'subject', 'text', 'replyTo', 'draftId', 'draftRevision'];
 const listFields = 'id, direction, folder, sender, recipient, subject, preview, received_at, is_read';
 const assetPolicy = {
   'Cache-Control': 'private, no-store',
@@ -126,16 +128,87 @@ export function createApp(authenticate = authorize) {
     }
     const select = c.env.DB.prepare(`
       SELECT ${listFields} FROM messages WHERE folder = ?
-      AND (? = '' OR instr(search_text, ?) > 0)
+      AND (? = '' OR instr(search_text, ?) > 0 OR rowid IN (
+        SELECT rowid FROM message_search WHERE message_search MATCH ?
+      ))
       AND (? IS NULL OR (received_at, id) < (?, ?))
       ORDER BY received_at DESC, id DESC LIMIT 41
-    `).bind(folder, q, q, time ?? null, time ? Number(time) : null, id ?? null);
+    `).bind(folder, q, q, searchPhrase(q), time ?? null, time ? Number(time) : null, id ?? null);
     const [page, counts] = await c.env.DB.batch([
       select, c.env.DB.prepare("SELECT count(*) AS unread FROM messages WHERE folder = 'inbox' AND is_read = 0"),
     ]);
     const items = page.results.slice(0, 40);
     const last = items.at(-1);
     return c.json({ items, cursor: page.results.length > 40 ? `${last.received_at}.${last.id}` : null, unread: counts.results[0].unread });
+  });
+
+  api.get('/messages/:id/thread', async c => {
+    const id = c.req.param('id');
+    const { results } = await c.env.DB.prepare(`
+      WITH RECURSIVE thread(id) AS (
+        VALUES (?)
+        UNION
+        SELECT target.message_id FROM thread
+        JOIN thread_links source ON source.message_id = thread.id
+        JOIN thread_links target ON target.reference = source.reference
+        LIMIT 250
+      )
+      SELECT ${listFields} FROM messages WHERE id IN (SELECT id FROM thread)
+      ORDER BY received_at, id
+    `).bind(id).all();
+    return results.length ? c.json({ items: results }) : error(c, 404, 'message_missing');
+  });
+
+  api.use('/drafts', async (c, next) => {
+    if (!c.get('identity').email) return error(c, 403, 'owner_required');
+    await next();
+  });
+  api.use('/drafts/*', async (c, next) => {
+    if (!c.get('identity').email) return error(c, 403, 'owner_required');
+    await next();
+  });
+  api.get('/drafts', async c => {
+    const cursor = c.req.query('cursor');
+    const [time, id, rest] = cursor?.split('.') ?? [];
+    if (cursor !== undefined && (!/^\d{1,15}$/.test(time) || !sendKey.test(id) || rest !== undefined)) {
+      return error(c, 400, 'invalid_query');
+    }
+    const q = (c.req.query('q') ?? '').trim().toLowerCase();
+    if (q.length > 200) return error(c, 400, 'invalid_query');
+    const { results } = await c.env.DB.prepare(`
+      SELECT id, recipient, subject, substr(body, 1, 180) AS preview, revision, updated_at FROM drafts
+      WHERE (? IS NULL OR (updated_at, id) < (?, ?))
+        AND (? = '' OR instr(lower(recipient || ' ' || subject || ' ' || body), ?) > 0)
+      ORDER BY updated_at DESC, id DESC LIMIT 41
+    `).bind(time ?? null, time ? Number(time) : null, id ?? null, q, q).all();
+    const items = results.slice(0, 40);
+    const last = items.at(-1);
+    return c.json({ items, cursor: results.length > 40 ? `${last.updated_at}.${last.id}` : null });
+  });
+  api.get('/drafts/:id', async c => {
+    const row = await c.env.DB.prepare(`SELECT ${draftFields} FROM drafts WHERE id = ?`).bind(c.req.param('id')).first();
+    return row ? c.json(row) : error(c, 404, 'draft_missing');
+  });
+  api.put('/drafts/:id', c => jsonBody(c, async data => {
+    const id = c.req.param('id');
+    const { recipient, subject, body, revision, reply_to = null } = data;
+    if (!sendKey.test(id) || !validRevision(revision) || typeof recipient !== 'string' || recipient.length > 254 ||
+        typeof subject !== 'string' || subject.length > 240 || typeof body !== 'string' || body.length > 100_000 ||
+        (reply_to !== null && (typeof reply_to !== 'string' || !/^[a-f0-9]{64}$/.test(reply_to)))) {
+      return error(c, 400, 'invalid_body');
+    }
+    if (reply_to && !await c.env.DB.prepare("SELECT id FROM messages WHERE id = ? AND direction = 'received'").bind(reply_to).first()) {
+      return error(c, 404, 'message_missing');
+    }
+    const draft = await saveDraft(c.env.DB, id, { recipient, subject, body, revision, reply_to });
+    return draft ? c.json(draft) : error(c, 409, 'draft_conflict');
+  }, 750_000));
+  api.delete('/drafts/:id', async c => {
+    const revision = Number(c.req.query('revision'));
+    if (!validRevision(revision) || revision < 1) return error(c, 400, 'invalid_query');
+    const result = await c.env.DB.prepare('DELETE FROM drafts WHERE id = ? AND revision = ?')
+      .bind(c.req.param('id'), revision).run();
+    return result.meta.changes ? c.body(null, 204) : error(c, 409, 'draft_conflict');
   });
 
   api.get('/messages/:id', async c => {
@@ -199,7 +272,7 @@ export function createApp(authenticate = authorize) {
   api.post('/send', c => {
     const key = c.req.header('Idempotency-Key');
     if (!sendKey.test(key ?? '')) return error(c, 400, 'idempotency_required');
-    return sendBody(c, async ({ to, subject, text, replyTo }, files) => {
+    return sendBody(c, async ({ to, subject, text, replyTo, draftId, draftRevision }, files) => {
       if (typeof to !== 'string' || !emailPattern.test(to.trim()) || typeof subject !== 'string' ||
           subject.length > 240 || controlChars.test(subject) || typeof text !== 'string' ||
           !text.trim() || text.length > 100_000 || (replyTo != null && (typeof replyTo !== 'string' || !/^[a-f0-9]{64}$/.test(replyTo)))) {
@@ -209,7 +282,14 @@ export function createApp(authenticate = authorize) {
         "SELECT id, internet_id FROM messages WHERE id = ? AND direction = 'received'",
       ).bind(replyTo).first() : null;
       if (replyTo && !reply) return error(c, 404, 'message_missing');
-      const result = await submit(c.env, key.toLowerCase(), { to: to.trim(), subject, text }, reply, files);
+      let draft;
+      if (draftId != null || draftRevision != null) {
+        const revision = Number(draftRevision);
+        if (!c.get('identity').email || typeof draftId !== 'string' || key.toLowerCase() !== draftId ||
+            !['number', 'string'].includes(typeof draftRevision) || !validRevision(revision) || revision < 1) return error(c, 400, 'invalid_body');
+        draft = { id: draftId, revision };
+      }
+      const result = await submit(c.env, key.toLowerCase(), { to: to.trim(), subject, text }, reply, files, draft);
       return result.error ? error(c, result.status, result.error) : c.json(result, 202);
     });
   });

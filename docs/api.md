@@ -63,3 +63,9 @@ curl --fail-with-body 'https://mail.example.com/api/v1/send' \
 A `202` confirms provider acceptance. If the API returns `send_unknown`, reconcile the original submission in Email Sending before deciding whether to send again. A conflicting key returns `409`.
 
 If the response is `503 attachment_storage_failed`, Email Sending was not called. Retry with the same key and payload. A `413 attachment_limit` indicates too many files or bytes, and `400 invalid_attachment` indicates an invalid file.
+
+## Conversations and drafts
+
+The message search matches addresses, subjects and previews and finds word sequences in the full stored text. `GET /api/v1/messages/{id}/thread` lists related messages across folders, oldest first. The link is based on email references and JustMail replies.
+
+Drafts are available to the signed-in owner. Create a draft with a UUID v4 and revision zero, then reuse the current revision to save or discard it. A stale revision returns `409 draft_conflict`. To send a saved draft, set `draftId`, `draftRevision` and use the draft ID as the idempotency key. Provider acceptance removes that revision. Files selected in Compose remain in that browser until sending.

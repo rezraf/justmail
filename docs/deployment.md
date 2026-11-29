@@ -31,7 +31,7 @@ Record the deployment version, timestamp, reached stages and any provider status
 ## Data and limits
 
 - D1 stores message text, metadata, folder/read state, outbound submission state and registered push devices. R2 stores original MIME for received and imported mail, along with outgoing attachment files. Leave public bucket access disabled.
-- The source message is limited to 10 MiB. The UI and message API show up to 300,000 characters of body text and the first 200 attachments. The original download preserves the full message. The inbox search covers addresses, subject and the short preview.
+- The source message is limited to 10 MiB. The UI and message API show up to 300,000 characters of body text and the first 200 attachments. The original download preserves the full message. Search covers addresses, subject, preview and the indexed message text. The migration rebuilds the text index for stored messages. Conversations use incoming References headers captured after the upgrade, Message-IDs previously stored, and replies sent through JustMail.
 - The reader renders plain text. It converts HTML-only messages to text and avoids remote image requests. Downloads are served as attachments.
 - The browser service worker receives notifications and opens messages. Mail and attachments require an active connection and are never cached by the service worker.
 - Trash retains messages until the operator explicitly removes them from storage. Export D1 and back up R2 separately before storage changes.

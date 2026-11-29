@@ -63,7 +63,7 @@ paths:
             default: inbox
         - name: q
           in: query
-          description: Case-insensitive substring in addresses, subject or preview.
+          description: Case-insensitive substring in addresses, subject or preview, or a token phrase anywhere in the stored text.
           schema: { type: string, maxLength: 200 }
         - name: cursor
           in: query
@@ -119,6 +119,92 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/Missing' }
+  /messages/{id}/thread:
+    parameters:
+      - $ref: '#/components/parameters/MessageId'
+    get:
+      operationId: getConversation
+      summary: List linked messages in chronological order, across folders
+      responses:
+        '200':
+          description: Up to 250 messages connected by message references or a JustMail reply.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/MessageSummary' }
+        '404': { $ref: '#/components/responses/Missing' }
+  /drafts:
+    get:
+      operationId: listDrafts
+      summary: List the owner's saved drafts
+      security:
+        - accessSession: []
+      parameters:
+        - name: q
+          in: query
+          schema: { type: string, maxLength: 200 }
+        - name: cursor
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: The recent drafts page
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, cursor]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/DraftSummary' }
+                  cursor: { type: string, nullable: true }
+  /drafts/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      operationId: getDraft
+      summary: Load a saved draft
+      security:
+        - accessSession: []
+      responses:
+        '200': { $ref: '#/components/responses/Draft' }
+        '404': { $ref: '#/components/responses/Missing' }
+    put:
+      operationId: saveDraft
+      summary: Create or update a draft using its last known revision
+      security:
+        - accessSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DraftInput' }
+      responses:
+        '200': { $ref: '#/components/responses/Draft' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409': { description: Another session modified or deleted this draft }
+    delete:
+      operationId: discardDraft
+      summary: Discard a matching revision of a draft
+      security:
+        - accessSession: []
+      parameters:
+        - name: revision
+          in: query
+          required: true
+          schema: { type: integer, minimum: 1 }
+      responses:
+        '204': { description: Draft discarded }
+        '409': { description: Another session modified or deleted this draft }
   /messages/{id}/raw:
     parameters:
       - $ref: '#/components/parameters/MessageId'
@@ -188,6 +274,11 @@ paths:
                 subject: { type: string, maxLength: 240 }
                 text: { type: string, minLength: 1, maxLength: 100000 }
                 replyTo: { type: string, nullable: true }
+                draftId:
+                  type: string
+                  format: uuid
+                  description: For owner's drafts only. Set Idempotency-Key to this same ID.
+                draftRevision: { type: integer, minimum: 1 }
           multipart/form-data:
             schema:
               type: object
@@ -197,6 +288,11 @@ paths:
                 subject: { type: string, maxLength: 240 }
                 text: { type: string, minLength: 1, maxLength: 100000 }
                 replyTo: { type: string }
+                draftId:
+                  type: string
+                  format: uuid
+                  description: For owner's drafts only. Set Idempotency-Key to this same ID.
+                draftRevision: { type: integer, minimum: 1 }
                 attachments:
                   type: array
                   maxItems: 10
@@ -309,6 +405,11 @@ components:
             properties:
               id: { type: string }
               created: { type: boolean }
+    Draft:
+      description: Saved draft and its current revision
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Draft' }
   schemas:
     Folder:
       type: string
@@ -318,6 +419,36 @@ components:
       required: [error]
       properties:
         error: { type: string }
+    DraftSummary:
+      type: object
+      required: [id, recipient, subject, preview, revision, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        recipient: { type: string }
+        subject: { type: string }
+        preview: { type: string }
+        revision: { type: integer, minimum: 1 }
+        updated_at: { type: integer, format: int64 }
+    DraftInput:
+      type: object
+      required: [recipient, subject, body, revision]
+      properties:
+        recipient: { type: string, maxLength: 254 }
+        subject: { type: string, maxLength: 240 }
+        body: { type: string, maxLength: 100000 }
+        reply_to: { type: string, nullable: true }
+        revision:
+          type: integer
+          minimum: 0
+          description: Zero creates a draft. For an update supply the latest observed revision.
+    Draft:
+      allOf:
+        - $ref: '#/components/schemas/DraftInput'
+        - type: object
+          required: [id, updated_at]
+          properties:
+            id: { type: string, format: uuid }
+            updated_at: { type: integer, format: int64 }
     MessageSummary:
       type: object
       required: [id, direction, folder, sender, recipient, subject, preview, received_at, is_read]

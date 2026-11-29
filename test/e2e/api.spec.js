@@ -139,3 +139,53 @@ test('deployment diagnostics report readiness without exposing mailbox content',
   expect(response.headers()['cache-control']).toContain('no-store');
   expect(await response.json()).toEqual({ database: true, storage: true, sender: true, push: false });
 });
+
+test('finds full message text and groups replies even when the root arrives later', async ({ request }) => {
+  const tag = randomUUID();
+  const subject = 'Conversation ' + tag;
+  const parent = '<root-' + tag + '@example.com>';
+  const child = eml('Re: ' + subject, 'child-' + tag, 'Padding '.repeat(35) + 'Архитектура ' + tag)
+    .replace('MIME-Version:', 'References: ' + parent + '\r\nIn-Reply-To: ' + parent + '\r\nMIME-Version:');
+  const childResult = await importMail(request, child);
+  const childId = (await childResult.json()).id;
+  const rootResult = await importMail(request, eml(subject, 'root-' + tag));
+  const rootId = (await rootResult.json()).id;
+  const sameSubject = await importMail(request, eml(subject, 'unrelated-' + tag));
+  const unrelatedId = (await sameSubject.json()).id;
+  expect(childResult.status()).toBe(201);
+  expect(rootResult.status()).toBe(201);
+  expect(sameSubject.status()).toBe(201);
+
+  const search = await request.get('/api/v1/messages', { params: { q: 'АРХИТЕКТУРА ' + tag } });
+  expect((await search.json()).items.map(item => item.id)).toEqual([childId]);
+  const replyKey = randomUUID();
+  const reply = await request.post('/api/v1/send', {
+    headers: { ...origin, 'Idempotency-Key': replyKey },
+    data: { to: from, subject: 'Re: ' + subject, text: 'Acknowledged.', replyTo: childId },
+  });
+  expect(reply.status(), await reply.text()).toBe(202);
+  const conversation = await request.get('/api/v1/messages/' + rootId + '/thread');
+  const ids = (await conversation.json()).items.map(item => item.id);
+  expect(new Set(ids)).toEqual(new Set([childId, rootId, replyKey]));
+  expect(ids).not.toContain(unrelatedId);
+});
+
+test('draft revisions protect parallel edits and accepted sends remove only the submitted draft', async ({ request }) => {
+  const id = randomUUID();
+  const path = '/api/v1/drafts/' + id;
+  const draft = { recipient: from, subject: 'Draft ' + id, body: 'First revision', revision: 0 };
+  const save = data => request.put(path, { headers: origin, data });
+  expect(await (await save(draft)).json()).toMatchObject({ id, revision: 1, body: draft.body });
+  expect(await (await save({ ...draft, revision: 1, body: 'Second revision' })).json()).toMatchObject({ id, revision: 2 });
+  expect((await save({ ...draft, revision: 1, body: 'Stale tab' })).status()).toBe(409);
+  expect(await (await request.get(path)).json()).toMatchObject({ body: 'Second revision' });
+
+  const send = revision => request.post('/api/v1/send', {
+    headers: { ...origin, 'Idempotency-Key': id },
+    data: { to: from, subject: draft.subject, text: 'Second revision', draftId: id, draftRevision: revision },
+  });
+  expect(await (await send(1)).json()).toEqual({ error: 'draft_conflict' });
+  expect((await send(2)).status()).toBe(202);
+  expect((await request.get(path)).status()).toBe(404);
+  expect((await send(2)).status()).toBe(202);
+});

@@ -9,6 +9,9 @@ let session = {};
 let items = [];
 let cursor;
 let opened;
+let conversation = [];
+let activeDraft;
+let draftTimer;
 let requestNumber = 0;
 let detailNumber = 0;
 let listStatus = 'loading';
@@ -55,7 +58,7 @@ function applyLocale() {
   document.querySelectorAll('[data-t]').forEach(element => { element.textContent = t(element.dataset.t); });
   document.querySelectorAll('[data-t-label]').forEach(element => element.setAttribute('aria-label', t(element.dataset.tLabel)));
   document.querySelectorAll('[data-t-placeholder]').forEach(element => { element.placeholder = t(element.dataset.tPlaceholder); });
-  for (const id of ['notice', 'send-status', 'settings-status']) showStatus(id, $(id).dataset.status);
+  for (const id of ['notice', 'send-status', 'draft-status', 'settings-status']) showStatus(id, $(id).dataset.status);
   renderList();
   renderDetail();
   renderPush();
@@ -102,7 +105,7 @@ function renderList() {
       node('time', '', dateLabel(item.received_at)),
       node('span', 'line subject', item.subject || t('noSubject')),
       node('span', 'line snippet', item.preview));
-    row.addEventListener('click', () => openMessage(item.id, true));
+    row.addEventListener('click', () => item.direction === 'draft' ? openSavedDraft(item.id) : openMessage(item.id, true));
     return row;
   });
   $('messages').replaceChildren(...(rows.length ? rows
@@ -117,12 +120,16 @@ async function loadList(append = false) {
   if (append && cursor) query.set('cursor', cursor);
   $('more').disabled = true;
   try {
-    const result = await api('/messages?' + query);
+    const drafts = folder === 'drafts';
+    const result = await api((drafts ? '/drafts?' : '/messages?') + query);
     if (current !== requestNumber) return;
-    items = append ? [...items, ...result.items] : result.items;
+    const loaded = drafts
+      ? result.items.map(item => ({ ...item, direction: 'draft', received_at: item.updated_at, is_read: 1 }))
+      : result.items;
+    items = append ? [...items, ...loaded] : loaded;
     cursor = result.cursor;
     listStatus = '';
-    $('unread').textContent = result.unread || '';
+    if (!drafts) $('unread').textContent = result.unread || '';
     renderList();
   } catch (error) {
     if (current !== requestNumber) return;
@@ -144,6 +151,7 @@ function closeMessage() {
   const previousId = opened?.id;
   detailNumber++;
   opened = null;
+  conversation = [];
   document.body.classList.remove('reading');
   const url = new URL(location.href);
   if (url.searchParams.has('message')) {
@@ -182,7 +190,24 @@ function renderDetail() {
     node('span', '', t('to') + ' · ' + message.recipient), node('time', '', dateLabel(message.received_at, true)));
   const title = node('h2', '', message.subject || t('noSubject'));
   title.tabIndex = -1;
-  detail.append(actions, title, metadata, node('p', 'message-body', message.body));
+  detail.append(actions, title);
+  if (conversation.length > 1) {
+    const thread = node('section', 'conversation');
+    thread.append(node('h3', '', t('conversation')));
+    const list = node('ul');
+    for (const item of conversation) {
+      if (item.id === message.id) continue;
+      const entry = node('li');
+      const jump = node('button', 'quiet', (item.subject || t('noSubject')) + ' · ' + item.sender);
+      jump.type = 'button';
+      jump.addEventListener('click', () => openMessage(item.id, true));
+      entry.append(jump);
+      list.append(entry);
+    }
+    thread.append(list);
+    detail.append(thread);
+  }
+  detail.append(metadata, node('p', 'message-body', message.body));
   if (message.attachments.length) {
     const attachments = node('div', 'actions');
     attachments.setAttribute('aria-label', t('attachments'));
@@ -196,9 +221,12 @@ async function openMessage(id, focus = false) {
   const current = ++detailNumber;
   showStatus('notice');
   try {
-    const message = await api('/messages/' + id);
+    const [message, thread] = await Promise.all([
+      api('/messages/' + id), api('/messages/' + id + '/thread').catch(() => null),
+    ]);
     if (current !== detailNumber) return;
     opened = message;
+    conversation = thread?.items ?? [];
     document.body.classList.add('reading');
     renderList();
     renderDetail();
@@ -279,23 +307,115 @@ $('compose-files').addEventListener('change', event => {
   setComposeFiles(files);
 });
 
-function openCompose(message) {
-  const form = $('compose-form');
-  const target = message?.id ?? null;
-  if (replyTo !== target) {
-    form.reset();
-    setComposeFiles([]);
-    submission = null;
-    replyTo = target;
-    if (message) {
-      form.elements.to.value = message.reply_to;
-      form.elements.subject.value = (/^re:/i.test(message.subject) ? message.subject : 'Re: ' + message.subject).slice(0, 240);
+function draftFields() {
+  const fields = $('compose-form').elements;
+  return { recipient: fields.to.value, subject: fields.subject.value, body: fields.text.value, reply_to: replyTo ?? null };
+}
+
+function persistDraft() {
+  clearTimeout(draftTimer);
+  const draft = activeDraft;
+  if (!draft) return Promise.resolve();
+  if (draft.conflicted) return Promise.reject(new Error('draft_conflict'));
+  const fields = draftFields();
+  const snapshot = JSON.stringify(fields);
+  if (!draft.revision && !fields.recipient && !fields.subject && !fields.body) return draft.pending;
+  draft.pending = draft.pending.catch(() => {}).then(async () => {
+    if (snapshot === draft.saved) return;
+    try {
+      const saved = await api('/drafts/' + draft.id, json('PUT', { ...fields, revision: draft.revision }));
+      draft.revision = saved.revision;
+      draft.saved = snapshot;
+      if (activeDraft === draft) showStatus('draft-status', 'draftSaved');
+    } catch (error) {
+      if (error.message === 'draft_conflict') draft.conflicted = true;
+      if (activeDraft === draft) showError('draft-status', error);
+      throw error;
     }
+  });
+  return draft.pending;
+}
+
+function loadCompose(draft) {
+  const form = $('compose-form');
+  form.reset();
+  setComposeFiles([]);
+  submission = null;
+  replyTo = draft.reply_to ?? null;
+  activeDraft = {
+    id: draft.id ?? crypto.randomUUID(),
+    revision: draft.revision ?? 0,
+    saved: draft.revision ? JSON.stringify({
+      recipient: draft.recipient, subject: draft.subject, body: draft.body, reply_to: replyTo,
+    }) : null,
+    pending: Promise.resolve(),
+  };
+  form.elements.to.value = draft.recipient ?? '';
+  form.elements.subject.value = draft.subject ?? '';
+  form.elements.text.value = draft.body ?? '';
+}
+
+function openCompose(message) {
+  if (!activeDraft || replyTo !== (message?.id ?? null)) {
+    void persistDraft().catch(() => {});
+    loadCompose(message ? {
+      reply_to: message.id,
+      recipient: message.reply_to,
+      subject: (/^re:/i.test(message.subject) ? message.subject : 'Re: ' + message.subject).slice(0, 240),
+    } : {});
   }
   showStatus('send-status');
+  showStatus('draft-status', activeDraft.conflicted ? 'draft_conflict' : activeDraft.revision ? 'draftSaved' : undefined);
   $('compose-dialog').showModal();
-  form.elements[message ? 'text' : 'to'].focus();
+  $('compose-form').elements[message ? 'text' : 'to'].focus();
 }
+
+async function openSavedDraft(id) {
+  try {
+    if (activeDraft?.id !== id || activeDraft.conflicted) {
+      if (!activeDraft?.conflicted) await persistDraft();
+      loadCompose(await api('/drafts/' + id));
+    }
+    showStatus('send-status');
+    showStatus('draft-status', 'draftSaved');
+    $('compose-dialog').showModal();
+    $('compose-form').elements.text.focus();
+  } catch (error) {
+    showError('notice', error);
+  }
+}
+
+$('compose-form').addEventListener('input', event => {
+  if (!['to', 'subject', 'text'].includes(event.target.name)) return;
+  clearTimeout(draftTimer);
+  showStatus('draft-status', 'draftSaving');
+  draftTimer = setTimeout(() => void persistDraft().catch(() => {}), 350);
+});
+
+$('compose-dialog').addEventListener('close', () => {
+  const save = activeDraft?.conflicted ? Promise.resolve() : persistDraft();
+  void save.then(() => {
+    if (folder === 'drafts') return loadList();
+  }).catch(error => showError('notice', error));
+});
+
+$('discard-draft').addEventListener('click', async event => {
+  const draft = activeDraft;
+  if (!draft || sending) return;
+  clearTimeout(draftTimer);
+  const control = event.currentTarget;
+  control.disabled = true;
+  try {
+    await draft.pending.catch(() => {});
+    if (draft.revision) await api('/drafts/' + draft.id + '?revision=' + draft.revision, { method: 'DELETE' });
+    activeDraft = null;
+    $('compose-dialog').close();
+  } catch (error) {
+    showError('draft-status', error);
+  } finally {
+    control.disabled = false;
+  }
+});
 
 $('compose-form').addEventListener('submit', async event => {
   event.preventDefault();
@@ -303,17 +423,25 @@ $('compose-form').addEventListener('submit', async event => {
   const form = event.currentTarget;
   const data = Object.fromEntries(new FormData(form));
   if (replyTo) data.replyTo = replyTo;
-  const fingerprint = JSON.stringify([data, attachmentRevision]);
-  if (submission?.fingerprint !== fingerprint) submission = { fingerprint, key: crypto.randomUUID() };
   if (!data.text.trim()) return showStatus('send-status', 'invalid_message');
-
   const submit = form.querySelector('button[type=submit], footer button');
   sending = true;
+  for (const field of [form.elements.to, form.elements.subject, form.elements.text]) field.readOnly = true;
   submit.disabled = true;
+  $('discard-draft').disabled = true;
   $('compose-files').disabled = true;
   renderComposeAttachments();
   showStatus('send-status', 'loading');
   try {
+    await persistDraft();
+    if (activeDraft?.revision) {
+      data.draftId = activeDraft.id;
+      data.draftRevision = activeDraft.revision;
+    }
+    const fingerprint = JSON.stringify([data, attachmentRevision]);
+    if (submission?.fingerprint !== fingerprint) {
+      submission = { fingerprint, key: activeDraft?.id ?? crypto.randomUUID() };
+    }
     const headers = { 'Idempotency-Key': submission.key };
     let options = json('POST', data, headers);
     if (composeFiles.length) {
@@ -327,14 +455,25 @@ $('compose-form').addEventListener('submit', async event => {
     setComposeFiles([]);
     submission = null;
     replyTo = undefined;
+    activeDraft = null;
     $('compose-dialog').close();
     if (folder === 'sent') await loadList();
+    if (data.replyTo && opened?.id === data.replyTo) {
+      const id = opened.id;
+      const thread = await api('/messages/' + id + '/thread').catch(() => null);
+      if (thread && opened?.id === id) {
+        conversation = thread.items;
+        renderDetail();
+      }
+    }
     showStatus('notice', 'sentAccepted');
   } catch (error) {
     showError('send-status', error);
   } finally {
     sending = false;
+    for (const field of [form.elements.to, form.elements.subject, form.elements.text]) field.readOnly = false;
     submit.disabled = false;
+    $('discard-draft').disabled = false;
     $('compose-files').disabled = false;
     renderComposeAttachments();
   }
