@@ -19,6 +19,7 @@
       <nav id="folders" aria-label="Folders" data-t-label="folders">
         <button data-folder="inbox" aria-current="page"><span class="icon i-inbox" aria-hidden="true"></span><span data-t="inbox">Inbox</span><span id="unread"></span></button>
         <button data-folder="sent"><span class="icon i-send" aria-hidden="true"></span><span data-t="sent">Sent</span></button>
+        <button data-folder="drafts"><span class="icon i-archive" aria-hidden="true"></span><span data-t="drafts">Drafts</span></button>
         <button data-folder="archive"><span class="icon i-archive" aria-hidden="true"></span><span data-t="archive">Archive</span></button>
         <button data-folder="trash"><span class="icon i-trash" aria-hidden="true"></span><span data-t="trash">Trash</span></button>
       </nav>
@@ -59,8 +60,9 @@
         <p id="attachment-limits"></p>
         <ul id="attachment-list" aria-live="polite" hidden></ul>
       </div>
+      <p id="draft-status" role="status" hidden></p>
       <p id="send-status" role="status" hidden></p>
-      <footer><button class="primary" data-t="send">Send</button></footer>
+      <footer class="actions"><button id="discard-draft" type="button" class="quiet" data-t="discardDraft">Discard draft</button><button class="primary" data-t="send">Send</button></footer>
     </form>
   </dialog>
   <dialog id="settings-dialog" aria-labelledby="settings-title">

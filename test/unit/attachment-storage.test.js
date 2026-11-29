@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { createApp } from '../../src/index.js';
@@ -8,7 +8,8 @@ import { createApp } from '../../src/index.js';
 test('a partial attachment storage failure sends nothing and lets the identical key retry', async t => {
   const database = new DatabaseSync(':memory:');
   t.after(() => database.close());
-  database.exec(await readFile(new URL('../../migrations/0001_mail.sql', import.meta.url), 'utf8'));
+  const migrations = new URL('../../migrations/', import.meta.url);
+  for (const name of (await readdir(migrations)).sort()) database.exec(await readFile(new URL(name, migrations), 'utf8'));
   const files = new Map();
   const sends = [];
   let failWrite = true;

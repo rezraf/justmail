@@ -1,5 +1,12 @@
 export const catalog = {
   "en": {
+    "drafts": "Drafts",
+    "draftSaving": "Saving draft…",
+    "draftSaved": "Draft saved",
+    "discardDraft": "Discard draft",
+    "draft_conflict": "The draft changed elsewhere. Reopen it from Drafts before editing.",
+    "draft_missing": "This draft is no longer available.",
+    "conversation": "Conversation",
     "deploymentChecks": "Deployment checks",
     "checksHint": "Check storage and configuration before testing an email or push on this device.",
     "runChecks": "Run checks",
@@ -75,6 +82,13 @@ export const catalog = {
     "request_failed": "The request failed. Try again."
   },
   "ru": {
+    "drafts": "Черновики",
+    "draftSaving": "Сохранение черновика…",
+    "draftSaved": "Черновик сохранён",
+    "discardDraft": "Удалить черновик",
+    "draft_conflict": "Черновик изменён на другом устройстве. Откройте его заново из списка.",
+    "draft_missing": "Этот черновик больше недоступен.",
+    "conversation": "Переписка",
     "deploymentChecks": "Проверка установки",
     "checksHint": "Проверьте хранилище и настройки перед тестом почты или уведомления на этом устройстве.",
     "runChecks": "Запустить проверку",
@@ -150,6 +164,13 @@ export const catalog = {
     "request_failed": "Не удалось выполнить запрос. Попробуйте ещё раз."
   },
   "es": {
+    "drafts": "Borradores",
+    "draftSaving": "Guardando borrador…",
+    "draftSaved": "Borrador guardado",
+    "discardDraft": "Descartar borrador",
+    "draft_conflict": "El borrador cambió en otro lugar. Vuelve a abrirlo desde Borradores.",
+    "draft_missing": "Este borrador ya no está disponible.",
+    "conversation": "Conversación",
     "deploymentChecks": "Comprobar instalación",
     "checksHint": "Revisa el almacenamiento y la configuración antes de probar un correo o una notificación.",
     "runChecks": "Ejecutar comprobaciones",
@@ -225,6 +246,13 @@ export const catalog = {
     "request_failed": "La solicitud falló. Inténtalo de nuevo."
   },
   "de": {
+    "drafts": "Entwürfe",
+    "draftSaving": "Entwurf wird gespeichert…",
+    "draftSaved": "Entwurf gespeichert",
+    "discardDraft": "Entwurf verwerfen",
+    "draft_conflict": "Der Entwurf wurde anderswo geändert. Öffne ihn erneut unter Entwürfe.",
+    "draft_missing": "Dieser Entwurf ist nicht mehr verfügbar.",
+    "conversation": "Unterhaltung",
     "deploymentChecks": "Installation prüfen",
     "checksHint": "Prüfe Speicher und Konfiguration, bevor du E-Mail oder Push testest.",
     "runChecks": "Prüfung starten",
