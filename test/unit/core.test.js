@@ -78,6 +78,11 @@ test('Access verifies JWT signature, application audience, expiry and mailbox id
   assert.equal((await session(service)).status, 200);
   assert.equal((await session(service, '/sw.js')).status, 403);
   assert.equal((await session(await sign({ type: 'app', common_name: 'other.access', sub: '' }))).status, 401);
+  const scoped = 'a'.repeat(32) + '.access';
+  env.ACCESS_SERVICE_SCOPES = { [scoped]: { mailboxes: ['default'], scopes: ['read'] } };
+  assert.equal((await session(service)).status, 401);
+  assert.equal((await session(await sign({ type: 'app', common_name: scoped, sub: '' }))).status, 200);
+  assert.equal((await session(await sign({ type: 'app', common_name: scoped, sub: 'unexpected' }))).status, 401);
 });
 
 test('Web Push sends an encrypted payload and drops expired subscriptions', async context => {

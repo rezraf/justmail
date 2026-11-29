@@ -1,4 +1,5 @@
 import { createRemoteJWKSet, jwtVerify } from 'jose';
+import { serviceGrants } from './integration-access.js';
 
 const keysets = new Map();
 
@@ -21,8 +22,13 @@ export async function authorize(request, env) {
     if (typeof payload.email === 'string' && payload.email.toLowerCase() === env.ACCESS_OWNER?.toLowerCase()) {
       return { email: payload.email };
     }
-    if (env.ACCESS_SERVICE_ID && payload.common_name === env.ACCESS_SERVICE_ID && payload.sub === '') {
-      return { service: true };
+    if (payload.sub === '' && typeof payload.common_name === 'string') {
+      if (env.ACCESS_SERVICE_SCOPES !== undefined) {
+        const grants = serviceGrants(env.ACCESS_SERVICE_SCOPES);
+        if (Object.hasOwn(grants, payload.common_name)) return { service: true, grant: grants[payload.common_name] };
+      } else if (env.ACCESS_SERVICE_ID && payload.common_name === env.ACCESS_SERVICE_ID) {
+        return { service: true };
+      }
     }
   } catch {
     // Invalid and unverifiable credentials both fail closed.

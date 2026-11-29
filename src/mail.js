@@ -3,6 +3,7 @@ import { convert } from 'html-to-text';
 import { linkReferences, mailReferences } from './conversations.js';
 import { emailPattern } from './mailboxes.js';
 import { sendSmtp } from './smtp.js';
+import { enqueueWebhooks } from './webhooks.js';
 import { attachmentKey, prepareAttachments, toBase64 } from './attachments.js';
 
 export const maxRawSize = 10 * 1024 * 1024;
@@ -73,13 +74,15 @@ export async function ingest(env, raw, from, to, mailboxId = 'default', aliases 
   const searchText = [from, parsed.from?.address, parsed.from?.name?.slice(0, 250), to, subject, preview].join(' ').toLowerCase();
   await env.MAIL.put(`raw/${id}`, raw);
   const references = mailReferences(parsed.references, parsed.inReplyTo, internetId);
+  const at = Date.now();
   const [stored] = await env.DB.batch([env.DB.prepare(`
     INSERT INTO messages
       (id, direction, folder, sender, recipient, reply_to, internet_id, subject, body, preview, attachments, search_text, received_at, mailbox_id)
     VALUES (?, 'received', 'inbox', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO NOTHING RETURNING id
   `).bind(id, from, to, replyTo, internetId, subject, body, preview,
-    JSON.stringify(attachments), searchText, Date.now(), mailboxId), linkReferences(env.DB, id, ['local:' + id, ...references])]);
+    JSON.stringify(attachments), searchText, at, mailboxId), linkReferences(env.DB, id, ['local:' + id, ...references]),
+  ...enqueueWebhooks(env, id, mailboxId, at)]);
   return { id, created: stored.results.length === 1 };
 }
 

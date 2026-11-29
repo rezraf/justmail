@@ -4,17 +4,20 @@ import { spawnSync } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { resolve } from 'node:path';
 import { emailPattern, mailboxList } from '../src/mailboxes.js';
+import { serviceGrants } from '../src/integration-access.js';
+import { webhookList } from '../src/webhooks.js';
 
 const { values } = parseArgs({ options: {
   host: { type: 'string' }, mailbox: { type: 'string' }, owner: { type: 'string' },
   team: { type: 'string' }, aud: { type: 'string' }, name: { type: 'string', default: 'justmail' },
   'service-id': { type: 'string' }, 'config-only': { type: 'boolean' }, 'secrets-file': { type: 'string' },
+  webhooks: { type: 'string' }, 'service-scopes': { type: 'string' },
   wizard: { type: 'boolean' }, mode: { type: 'string' }, mailboxes: { type: 'string' }, help: { type: 'boolean' },
 } });
 
 const usage = 'npm run setup -- --host mail.example.com --mailbox me@example.com --owner login@example.com --team example.cloudflareaccess.com --aud YOUR_ACCESS_AUD';
 if (values.help) {
-  console.log('npm run setup -- --wizard\n' + usage + '\nOptional: --mode imap-smtp or --mailboxes FILE');
+  console.log('npm run setup -- --wizard\n' + usage + '\nOptional: --mode imap-smtp or --mailboxes FILE; --webhooks FILE; --service-scopes FILE');
   process.exit();
 }
 if (values.wizard) {
@@ -62,12 +65,12 @@ if (!hostname.test(values.host ?? '') || !emailPattern.test(values.owner ?? '') 
     !/^[a-z0-9-]+\.cloudflareaccess\.com$/.test(values.team ?? '') || !/^[a-f0-9]{64}$/.test(values.aud ?? '') ||
     !/^[a-z][a-z0-9-]{2,47}$/.test(values.name) ||
     (values['service-id'] && !/^[a-f0-9]{32}\.access$/.test(values['service-id'])) ||
-    (values.mode && values.mailboxes)) {
+    (values.mode && values.mailboxes) || (values['service-id'] && values['service-scopes'])) {
   console.error(usage);
   process.exit(1);
 }
 
-let mailboxes;
+let mailboxes, hooks, grants;
 try {
   const definitions = values.mailboxes ? JSON.parse(await readFile(values.mailboxes, 'utf8'))
     : values.mode ? [{ id: 'default', address: values.mailbox, mode: values.mode }] : undefined;
@@ -75,8 +78,14 @@ try {
   if (values.mailbox && mailboxes[0].address !== values.mailbox.toLowerCase()) {
     throw new Error('The default mailbox address must match --mailbox.');
   }
+  const known = new Set(mailboxes.map(box => box.id));
+  hooks = values.webhooks ? webhookList(await readFile(values.webhooks, 'utf8')) : [];
+  grants = values['service-scopes'] ? serviceGrants(await readFile(values['service-scopes'], 'utf8')) : undefined;
+  const referenced = [...hooks.flatMap(hook => hook.mailboxes ?? []),
+    ...Object.values(grants ?? {}).flatMap(grant => grant.mailboxes)];
+  if (referenced.some(id => !known.has(id))) throw new Error('Integration configuration references an unknown mailbox.');
 } catch (error) {
-  console.error(error instanceof SyntaxError ? 'Invalid mailbox configuration JSON.' : error.message);
+  console.error(error instanceof SyntaxError ? 'Invalid configuration JSON.' : error.message);
   process.exit(1);
 }
 const cloudflareBoxes = mailboxes.filter(box => box.mode === 'cloudflare');
@@ -91,6 +100,7 @@ const config = {
   routes: [{ pattern: values.host, custom_domain: true }],
   d1_databases: [{ binding: 'DB', database_name: name }],
   r2_buckets: [{ binding: 'MAIL', bucket_name: name }],
+  ...(hooks.length ? { triggers: { crons: ['* * * * *'] } } : {}),
   send_email: senders.length ? [{ name: 'EMAIL', allowed_sender_addresses: senders }] : [],
   vars: {
     MAILBOX_ADDRESS: mailboxes[0].address,
@@ -98,6 +108,8 @@ const config = {
     ACCESS_OWNER: values.owner,
     ACCESS_TEAM: values.team,
     ACCESS_AUD: values.aud,
+    ...(hooks.length ? { WEBHOOKS: hooks } : {}),
+    ...(grants ? { ACCESS_SERVICE_SCOPES: grants } : {}),
     ...(values['service-id'] ? { ACCESS_SERVICE_ID: values['service-id'] } : {}),
   },
 };

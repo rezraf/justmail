@@ -1,5 +1,7 @@
 import { Hono } from 'hono';
 import { authorize } from './auth.js';
+import { canSeeMailbox, permits } from './integration-access.js';
+import { deliverWebhooks } from './webhooks.js';
 import { configuredMailboxes, mailboxById, mailboxForAddress, senderAllowed } from './mailboxes.js';
 import { smtpCredentials } from './smtp.js';
 import { searchPhrase } from './conversations.js';
@@ -100,11 +102,15 @@ export function createApp(authenticate = authorize) {
   });
 
   const api = app.basePath('/api/v1');
-  api.get('/session', c => c.json({
-    address: mailboxById(c.env).address,
-    ...(c.env.MAILBOXES ? { mailboxes: configuredMailboxes(c.env) } : {}),
-    pushKey: c.get('identity').email && vapidConfig(c.env) ? c.env.VAPID_PUBLIC_KEY : null,
-  }));
+  api.get('/session', c => {
+    const identity = c.get('identity');
+    const boxes = configuredMailboxes(c.env).filter(box => canSeeMailbox(identity, box.id));
+    return c.json({
+      address: boxes[0]?.address ?? null,
+      ...(c.env.MAILBOXES || identity.grant ? { mailboxes: boxes } : {}),
+      pushKey: identity.email && vapidConfig(c.env) ? c.env.VAPID_PUBLIC_KEY : null,
+    });
+  });
 
   api.get('/diagnostics', async c => {
     if (!c.get('identity').email) return error(c, 403, 'owner_required');
@@ -126,6 +132,7 @@ export function createApp(authenticate = authorize) {
     const folder = c.req.query('folder') ?? 'inbox';
     const mailbox = mailboxById(c.env, c.req.query('mailbox'));
     if (!mailbox) return error(c, 400, 'mailbox_missing');
+    if (!permits(c.get('identity'), 'read', mailbox.id)) return error(c, 403, 'scope_required');
     const q = (c.req.query('q') ?? '').trim().toLowerCase();
     const cursor = c.req.query('cursor');
     const [time, id, rest] = cursor?.split('.') ?? [];
@@ -151,6 +158,8 @@ export function createApp(authenticate = authorize) {
 
   api.get('/messages/:id/thread', async c => {
     const id = c.req.param('id');
+    const seed = await c.env.DB.prepare('SELECT mailbox_id FROM messages WHERE id = ?').bind(id).first();
+    if (!seed || !permits(c.get('identity'), 'read', seed.mailbox_id)) return error(c, 404, 'message_missing');
     const { results } = await c.env.DB.prepare(`
       WITH RECURSIVE thread(id) AS (
         VALUES (?)
@@ -159,12 +168,12 @@ export function createApp(authenticate = authorize) {
         JOIN thread_links source ON source.message_id = thread.id
         JOIN thread_links target ON target.reference = source.reference
         JOIN messages candidate ON candidate.id = target.message_id
-        WHERE candidate.mailbox_id = (SELECT mailbox_id FROM messages WHERE id = ?)
+        WHERE candidate.mailbox_id = ?
         LIMIT 250
       )
       SELECT ${listFields} FROM messages WHERE id IN (SELECT id FROM thread)
       ORDER BY received_at, id
-    `).bind(id, id).all();
+    `).bind(id, seed.mailbox_id).all();
     return results.length ? c.json({ items: results }) : error(c, 404, 'message_missing');
   });
 
@@ -229,7 +238,8 @@ export function createApp(authenticate = authorize) {
     const row = await c.env.DB.prepare(`
       SELECT ${listFields}, body, reply_to, attachments FROM messages WHERE id = ?
     `).bind(c.req.param('id')).first();
-    return row ? c.json({ ...row, attachments: JSON.parse(row.attachments) }) : error(c, 404, 'message_missing');
+    return row && permits(c.get('identity'), 'read', row.mailbox_id)
+      ? c.json({ ...row, attachments: JSON.parse(row.attachments) }) : error(c, 404, 'message_missing');
   });
 
   api.patch('/messages/:id', c => jsonBody(c, async ({ folder, read }) => {
@@ -237,8 +247,8 @@ export function createApp(authenticate = authorize) {
         (read !== undefined && typeof read !== 'boolean')) return error(c, 400, 'invalid_body');
 
     const id = c.req.param('id');
-    const row = await c.env.DB.prepare('SELECT direction FROM messages WHERE id = ?').bind(id).first();
-    if (!row) return error(c, 404, 'message_missing');
+    const row = await c.env.DB.prepare('SELECT direction, mailbox_id FROM messages WHERE id = ?').bind(id).first();
+    if (!row || !permits(c.get('identity'), 'manage', row.mailbox_id)) return error(c, 404, 'message_missing');
     if ((folder === 'sent' && row.direction !== 'sent') || (folder === 'inbox' && row.direction !== 'received')) {
       return error(c, 400, 'invalid_folder');
     }
@@ -250,21 +260,22 @@ export function createApp(authenticate = authorize) {
   api.get('/messages/:id/raw', async c => {
     const id = c.req.param('id');
     if (!/^[a-f0-9]{64}$/.test(id)) return error(c, 404, 'message_missing');
-    const row = await c.env.DB.prepare('SELECT id FROM messages WHERE id = ?').bind(id).first();
-    const object = row && await c.env.MAIL.get('raw/' + id);
+    const row = await c.env.DB.prepare('SELECT mailbox_id FROM messages WHERE id = ?').bind(id).first();
+    const object = row && permits(c.get('identity'), 'read', row.mailbox_id) && await c.env.MAIL.get('raw/' + id);
     return object ? download(object.body, id + '.eml') : error(c, 404, 'message_missing');
   });
 
   api.get('/messages/:id/attachments/:index', async c => {
     const { id, index } = c.req.param();
     if (!/^\d{1,4}$/.test(index) || !messageId.test(id)) return error(c, 404, 'attachment_missing');
-    const row = await c.env.DB.prepare('SELECT direction, attachments FROM messages WHERE id = ?').bind(id).first();
-    if (row?.direction === 'sent') {
+    const row = await c.env.DB.prepare('SELECT direction, attachments, mailbox_id FROM messages WHERE id = ?').bind(id).first();
+    if (!row || !permits(c.get('identity'), 'read', row.mailbox_id)) return error(c, 404, 'attachment_missing');
+    if (row.direction === 'sent') {
       const part = JSON.parse(row.attachments)[Number(index)];
       const object = part && await c.env.MAIL.get(attachmentKey(id, part.index));
       return object ? download(object.body, part.name) : error(c, 404, 'attachment_missing');
     }
-    const object = row && await c.env.MAIL.get('raw/' + id);
+    const object = await c.env.MAIL.get('raw/' + id);
     if (!object) return error(c, 404, 'attachment_missing');
     const parsed = await parseMail(await object.arrayBuffer());
     const part = parsed.attachments[Number(index)];
@@ -282,6 +293,7 @@ export function createApp(authenticate = authorize) {
   api.post('/connectors/imap', c => jsonBody(c, async ({ mailbox: id, state, imported, existing, remaining }) => {
     const mailbox = typeof id === 'string' && mailboxById(c.env, id);
     if (!mailbox || mailbox.mode !== 'imap-smtp') return error(c, 404, 'mailbox_missing');
+    if (!permits(c.get('identity'), 'sync', mailbox.id)) return error(c, 403, 'scope_required');
     if (!['completed', 'failed'].includes(state) || ![imported, existing, remaining].every(validRevision)) {
       return error(c, 400, 'invalid_body');
     }
@@ -300,6 +312,7 @@ export function createApp(authenticate = authorize) {
     if (!emailPattern.test(from ?? '')) return error(c, 400, 'invalid_address');
     const mailbox = mailboxById(c.env, c.req.header('X-Mailbox'));
     if (!mailbox) return error(c, 400, 'mailbox_missing');
+    if (!permits(c.get('identity'), 'import', mailbox.id)) return error(c, 403, 'scope_required');
     const recipient = (c.req.header('X-Envelope-To') ?? mailbox.address).toLowerCase();
     if (mailboxForAddress(c.env, recipient)?.id !== mailbox.id) return error(c, 400, 'invalid_address');
     let raw;
@@ -323,9 +336,10 @@ export function createApp(authenticate = authorize) {
       const reply = replyTo ? await c.env.DB.prepare(
         "SELECT id, internet_id, mailbox_id, recipient FROM messages WHERE id = ? AND direction = 'received'",
       ).bind(replyTo).first() : null;
-      if (replyTo && !reply) return error(c, 404, 'message_missing');
+      if (replyTo && (!reply || !permits(c.get('identity'), 'send', reply.mailbox_id))) return error(c, 404, 'message_missing');
       const mailbox = mailboxById(c.env, requestedMailbox ?? reply?.mailbox_id);
       if (!mailbox || (reply && reply.mailbox_id !== mailbox.id)) return error(c, 400, 'mailbox_missing');
+      if (!permits(c.get('identity'), 'send', mailbox.id)) return error(c, 403, 'scope_required');
       const defaultSender = reply && senderAllowed(mailbox, reply.recipient.toLowerCase())
         ? reply.recipient.toLowerCase() : mailbox.address;
       const sender = typeof from === 'string' ? from.toLowerCase() : defaultSender;
@@ -342,6 +356,32 @@ export function createApp(authenticate = authorize) {
       const result = await submit(c.env, key.toLowerCase(), { to: to.trim(), subject, text, sender, mailboxId: mailbox.id, smtp }, reply, files, draft);
       return result.error ? error(c, result.status, result.error) : c.json(result, 202);
     });
+  });
+
+  api.get('/webhooks/deliveries', async c => {
+    if (!c.get('identity').email) return error(c, 403, 'owner_required');
+    const { results } = await c.env.DB.prepare(`
+      SELECT id, endpoint_id, mailbox_id, message_id, status, attempts, updated_at
+      FROM webhook_deliveries ORDER BY updated_at DESC, id DESC LIMIT 40
+    `).all();
+    return c.json({ items: results });
+  });
+
+  api.get('/webhooks/deliveries/:id', async c => {
+    if (!c.get('identity').email) return error(c, 403, 'owner_required');
+    const id = c.req.param('id');
+    const [delivery, attempts] = await c.env.DB.batch([
+      c.env.DB.prepare(`
+        SELECT id, endpoint_id, mailbox_id, message_id, status, attempts, updated_at, next_at
+        FROM webhook_deliveries WHERE id = ?
+      `).bind(id),
+      c.env.DB.prepare(`
+        SELECT attempt, outcome, http_status, attempted_at
+        FROM webhook_attempts WHERE delivery_id = ? ORDER BY attempt
+      `).bind(id),
+    ]);
+    return delivery.results.length ? c.json({ delivery: delivery.results[0], attempts: attempts.results })
+      : error(c, 404, 'not_found');
   });
 
   api.post('/push/:action', c => jsonBody(c, async body => {
@@ -381,6 +421,9 @@ const app = createApp();
 
 export default {
   fetch: app.fetch,
+  scheduled(_controller, env, ctx) {
+    ctx.waitUntil(deliverWebhooks(env));
+  },
   async email(message, env, ctx) {
     const mailbox = mailboxForAddress(env, message.to);
     if (!mailbox || mailbox.mode !== 'cloudflare') {

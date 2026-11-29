@@ -45,6 +45,8 @@ test('language selection persists, PWA starts and key screens pass an accessibil
   await page.getByRole('button', { name: 'Run checks' }).click();
   await expect(page.getByText('Mailbox database · Ready')).toBeVisible();
   await expect(page.getByText('Web Push keys · Check setup')).toBeVisible();
+  await page.getByRole('button', { name: 'Show recent deliveries' }).click();
+  await expect(page.getByText('No recent deliveries.')).toBeVisible();
   await page.getByRole('combobox', { name: 'Language' }).selectOption('ru');
   await expect(page.getByRole('dialog', { name: 'Настройки' })).toBeVisible();
   expect((await new AxeBuilder({ page }).analyze()).violations.map(issue => issue.id)).toEqual([]);
