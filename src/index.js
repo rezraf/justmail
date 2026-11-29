@@ -133,9 +133,14 @@ export function createApp(authenticate = authorize) {
 
   api.get('/messages', async c => {
     const folder = c.req.query('folder') ?? 'inbox';
-    const mailbox = mailboxById(c.env, c.req.query('mailbox'));
-    if (!mailbox) return error(c, 400, 'mailbox_missing');
-    if (!permits(c.get('identity'), 'read', mailbox.id)) return error(c, 403, 'scope_required');
+    const selection = c.req.query('mailbox');
+    const configured = configuredMailboxes(c.env);
+    const requested = selection === '*' ? configured : configured.filter(box => box.id === (selection ?? 'default'));
+    if (!requested.length) return error(c, 400, 'mailbox_missing');
+    const ids = requested.filter(box => permits(c.get('identity'), 'read', box.id)).map(box => box.id);
+    if (!ids.length) return error(c, 403, 'scope_required');
+    const mailboxFilter = ids.length === 1 ? 'mailbox_id = ?' : 'mailbox_id IN (SELECT value FROM json_each(?))';
+    const mailboxBinding = ids.length === 1 ? ids[0] : JSON.stringify(ids);
     const q = (c.req.query('q') ?? '').trim().toLowerCase();
     const cursor = c.req.query('cursor');
     const [time, id, rest] = cursor?.split('.') ?? [];
@@ -144,15 +149,15 @@ export function createApp(authenticate = authorize) {
       return error(c, 400, 'invalid_query');
     }
     const select = c.env.DB.prepare(`
-      SELECT ${listFields} FROM messages WHERE mailbox_id = ? AND folder = ?
+      SELECT ${listFields} FROM messages WHERE ${mailboxFilter} AND folder = ?
       AND (? = '' OR instr(search_text, ?) > 0 OR rowid IN (
         SELECT rowid FROM message_search WHERE message_search MATCH ?
       ))
       AND (? IS NULL OR (received_at, id) < (?, ?))
       ORDER BY received_at DESC, id DESC LIMIT 41
-    `).bind(mailbox.id, folder, q, q, searchPhrase(q), time ?? null, time ? Number(time) : null, id ?? null);
+    `).bind(mailboxBinding, folder, q, q, searchPhrase(q), time ?? null, time ? Number(time) : null, id ?? null);
     const [page, counts] = await c.env.DB.batch([
-      select, c.env.DB.prepare("SELECT count(*) AS unread FROM messages WHERE mailbox_id = ? AND folder = 'inbox' AND is_read = 0").bind(mailbox.id),
+      select, c.env.DB.prepare(`SELECT count(*) AS unread FROM messages WHERE ${mailboxFilter} AND folder = 'inbox' AND is_read = 0`).bind(mailboxBinding),
     ]);
     const items = page.results.slice(0, 40);
     const last = items.at(-1);
@@ -189,8 +194,9 @@ export function createApp(authenticate = authorize) {
     await next();
   });
   api.get('/drafts', async c => {
-    const mailbox = mailboxById(c.env, c.req.query('mailbox'));
-    if (!mailbox) return error(c, 400, 'mailbox_missing');
+    const selection = c.req.query('mailbox');
+    const boxes = selection === '*' ? configuredMailboxes(c.env) : [mailboxById(c.env, selection)].filter(Boolean);
+    if (!boxes.length) return error(c, 400, 'mailbox_missing');
     const cursor = c.req.query('cursor');
     const [time, id, rest] = cursor?.split('.') ?? [];
     if (cursor !== undefined && (!/^\d{1,15}$/.test(time) || !sendKey.test(id) || rest !== undefined)) {
@@ -199,11 +205,11 @@ export function createApp(authenticate = authorize) {
     const q = (c.req.query('q') ?? '').trim().toLowerCase();
     if (q.length > 200) return error(c, 400, 'invalid_query');
     const { results } = await c.env.DB.prepare(`
-      SELECT id, recipient, subject, substr(body, 1, 180) AS preview, revision, updated_at FROM drafts
-      WHERE mailbox_id = ? AND (? IS NULL OR (updated_at, id) < (?, ?))
+      SELECT id, mailbox_id, recipient, subject, substr(body, 1, 180) AS preview, revision, updated_at FROM drafts
+      WHERE mailbox_id IN (SELECT value FROM json_each(?)) AND (? IS NULL OR (updated_at, id) < (?, ?))
         AND (? = '' OR instr(lower(recipient || ' ' || subject || ' ' || body), ?) > 0)
       ORDER BY updated_at DESC, id DESC LIMIT 41
-    `).bind(mailbox.id, time ?? null, time ? Number(time) : null, id ?? null, q, q).all();
+    `).bind(JSON.stringify(boxes.map(box => box.id)), time ?? null, time ? Number(time) : null, id ?? null, q, q).all();
     const items = results.slice(0, 40);
     const last = items.at(-1);
     return c.json({ items, cursor: results.length > 40 ? `${last.updated_at}.${last.id}` : null });

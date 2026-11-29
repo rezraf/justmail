@@ -6,6 +6,7 @@ const apiRoot = '/api/v1';
 let locale = 'en';
 let folder = 'inbox';
 let session = {};
+const allMailboxes = '*';
 let mailboxId = 'default';
 let imapStatus;
 let statusGeneration = 0;
@@ -65,6 +66,7 @@ function applyLocale() {
   document.querySelectorAll('[data-t-label]').forEach(element => element.setAttribute('aria-label', t(element.dataset.tLabel)));
   document.querySelectorAll('[data-t-placeholder]').forEach(element => { element.placeholder = t(element.dataset.tPlaceholder); });
   for (const id of ['notice', 'send-status', 'draft-status', 'settings-status']) showStatus(id, $(id).dataset.status);
+  renderMailboxPicker();
   renderList();
   renderDetail();
   renderPush();
@@ -113,20 +115,40 @@ function option(value) {
 function renderMailboxPicker() {
   const picker = $('mailbox-picker');
   const boxes = mailboxList();
-  picker.replaceChildren(...boxes.map(box => {
-    const entry = option(box.address);
+  const entries = boxes.map(box => {
+    const entry = option(box.address ?? '');
     entry.value = box.id;
     return entry;
-  }));
+  });
+  if (boxes.length > 1) {
+    const unified = option(t('allMailboxes'));
+    unified.value = allMailboxes;
+    entries.unshift(unified);
+  }
+  picker.replaceChildren(...entries);
   picker.value = mailboxId;
   picker.hidden = boxes.length < 2;
   $('mailbox').hidden = boxes.length > 1;
-  $('mailbox').textContent = activeMailbox().address;
+  $('mailbox').textContent = activeMailbox().address ?? '';
+  renderImportMailbox();
+}
+
+function renderImportMailbox() {
+  const picker = $('import-mailbox');
+  const previous = picker.value;
+  const boxes = mailboxList();
+  picker.replaceChildren(...boxes.map(box => {
+    const entry = option(box.address ?? '');
+    entry.value = box.id;
+    return entry;
+  }));
+  picker.value = boxes.some(box => box.id === previous) ? previous : activeMailbox().id;
+  $('import-mailbox-label').hidden = mailboxId !== allMailboxes;
 }
 
 function renderImapStatus() {
   const status = $('sync-status');
-  status.hidden = activeMailbox().mode !== 'imap-smtp';
+  status.hidden = mailboxId === allMailboxes || activeMailbox().mode !== 'imap-smtp';
   if (status.hidden) return;
   if (!imapStatus) status.textContent = t('syncNotRun');
   else {
@@ -140,7 +162,7 @@ async function loadImapStatus() {
   const current = ++statusGeneration;
   imapStatus = null;
   renderImapStatus();
-  if (activeMailbox().mode !== 'imap-smtp') return;
+  if (mailboxId === allMailboxes || activeMailbox().mode !== 'imap-smtp') return;
   const summary = await api('/connectors/imap?mailbox=' + encodeURIComponent(mailboxId)).catch(() => null);
   if (current !== statusGeneration) return;
   imapStatus = summary?.status;
@@ -149,6 +171,7 @@ async function loadImapStatus() {
 
 $('mailbox-picker').addEventListener('change', event => {
   mailboxId = event.currentTarget.value;
+  renderImportMailbox();
   changeFolder(folder);
   void loadImapStatus();
 });
@@ -170,6 +193,7 @@ function renderList() {
       node('time', '', dateLabel(item.received_at)),
       node('span', 'line subject', item.subject || t('noSubject')),
       node('span', 'line snippet', item.preview));
+    if (mailboxId === allMailboxes) row.append(node('span', 'line snippet mailbox-source', activeMailbox(item.mailbox_id).address));
     row.addEventListener('click', () => item.direction === 'draft' ? openSavedDraft(item.id) : openMessage(item.id, true));
     return row;
   });
@@ -317,7 +341,7 @@ async function openMessage(id, focus = false) {
       api('/messages/' + id), api('/messages/' + id + '/thread').catch(() => null),
     ]);
     if (current !== detailNumber) return;
-    if (message.mailbox_id && message.mailbox_id !== mailboxId && mailboxList().some(box => box.id === message.mailbox_id)) {
+    if (mailboxId !== allMailboxes && message.mailbox_id && message.mailbox_id !== mailboxId && mailboxList().some(box => box.id === message.mailbox_id)) {
       mailboxId = message.mailbox_id;
       renderMailboxPicker();
       void loadList();
@@ -457,16 +481,38 @@ function loadCompose(draft) {
   form.elements.to.value = draft.recipient ?? '';
   form.elements.subject.value = draft.subject ?? '';
   form.elements.text.value = draft.body ?? '';
-  const box = activeMailbox(activeDraft.mailboxId);
-  const senders = [box.address, ...box.aliases.filter(alias => alias.send).map(alias => alias.address)];
-  form.elements.from.replaceChildren(...senders.map(option));
-  form.elements.from.value = senders.includes(draft.sender) ? draft.sender : box.address;
-  $('compose-from-label').hidden = senders.length < 2 && mailboxList().length < 2;
+  fillComposeMailbox(draft.sender);
   if (draft.revision && draft.sender === form.elements.from.value) activeDraft.saved = JSON.stringify(draftFields());
 }
 
+function fillComposeMailbox(sender) {
+  const box = activeMailbox(activeDraft.mailboxId);
+  const senders = [box.address, ...box.aliases.filter(alias => alias.send).map(alias => alias.address)];
+  const fields = $('compose-form').elements;
+  fields.from.replaceChildren(...senders.map(option));
+  fields.from.value = senders.includes(sender) ? sender : box.address;
+  $('compose-from-label').hidden = senders.length < 2 && mailboxList().length < 2;
+  const accounts = $('compose-mailbox');
+  accounts.replaceChildren(...mailboxList().map(mailbox => {
+    const entry = option(mailbox.address);
+    entry.value = mailbox.id;
+    return entry;
+  }));
+  accounts.value = box.id;
+  $('compose-mailbox-label').hidden = Boolean(replyTo) || mailboxId !== allMailboxes;
+}
+
+$('compose-mailbox').addEventListener('change', event => {
+  if (!activeDraft || replyTo || sending) return;
+  activeDraft.mailboxId = event.currentTarget.value;
+  fillComposeMailbox();
+  void persistDraft().catch(() => {});
+});
+
+
 function openCompose(message) {
-  const context = message?.mailbox_id ?? mailboxId;
+  const context = message?.mailbox_id
+    ?? (mailboxId === allMailboxes && activeDraft && !replyTo ? activeDraft.mailboxId : activeMailbox().id);
   if (!activeDraft || activeDraft.mailboxId !== context || replyTo !== (message?.id ?? null)) {
     void persistDraft().catch(() => {});
     loadCompose(message ? {
@@ -479,6 +525,7 @@ function openCompose(message) {
   }
   showStatus('send-status');
   showStatus('draft-status', activeDraft.conflicted ? 'draft_conflict' : activeDraft.revision ? 'draftSaved' : undefined);
+  fillComposeMailbox($('compose-from').value);
   $('compose-dialog').showModal();
   $('compose-form').elements[message ? 'text' : 'to'].focus();
 }
@@ -491,6 +538,7 @@ async function openSavedDraft(id) {
     }
     showStatus('send-status');
     showStatus('draft-status', 'draftSaved');
+    fillComposeMailbox($('compose-from').value);
     $('compose-dialog').showModal();
     $('compose-form').elements.text.focus();
   } catch (error) {
@@ -545,6 +593,7 @@ $('compose-form').addEventListener('submit', async event => {
   $('discard-draft').disabled = true;
   $('compose-files').disabled = true;
   $('compose-from').disabled = true;
+  $('compose-mailbox').disabled = true;
   renderComposeAttachments();
   showStatus('send-status', 'loading');
   try {
@@ -591,6 +640,7 @@ $('compose-form').addEventListener('submit', async event => {
     $('discard-draft').disabled = false;
     $('compose-files').disabled = false;
     $('compose-from').disabled = false;
+    $('compose-mailbox').disabled = false;
     renderComposeAttachments();
   }
 });
@@ -732,7 +782,7 @@ $('import-file').addEventListener('change', async event => {
   showStatus('settings-status', 'loading');
   try {
     const result = await api('/import', { method: 'POST', body: file,
-      headers: { 'Content-Type': 'message/rfc822', 'X-Envelope-From': from.trim(), 'X-Mailbox': mailboxId } });
+      headers: { 'Content-Type': 'message/rfc822', 'X-Envelope-From': from.trim(), 'X-Mailbox': mailboxId === allMailboxes ? $('import-mailbox').value : activeMailbox().id } });
     showStatus('settings-status', result.created ? 'imported' : 'alreadyImported');
     if (folder === 'inbox') await loadList();
   } catch (error) { showError('settings-status', error); }
@@ -775,6 +825,7 @@ async function start() {
   applyLocale();
   try {
     session = await api('/session');
+    if (mailboxList().length > 1) mailboxId = allMailboxes;
     renderMailboxPicker();
     $('compose').disabled = false;
     void loadImapStatus();

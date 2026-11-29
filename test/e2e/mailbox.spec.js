@@ -156,3 +156,23 @@ test('formatted reader keeps external images blocked until the user opts in', as
   await page.getByRole('button', { name: 'View plain text' }).click();
   await expect(page.locator('iframe')).toHaveCount(0);
 });
+
+test('unified inbox stays selected while replying from the source mailbox alias', async ({ page, request }) => {
+  const id = randomUUID();
+  const subject = 'Unified reply ' + id;
+  const raw = eml(subject, id);
+  const delivery = await request.post('/cdn-cgi/local/email', {
+    params: { from: 'sender@example.com', to: 'support@example.com' }, data: raw,
+  });
+  expect(delivery.ok(), await delivery.text()).toBe(true);
+  await page.goto('/');
+  const selection = page.getByRole('combobox', { name: 'Mailbox' });
+  await expect(selection).toHaveValue('*');
+  await page.getByRole('searchbox').fill(id);
+  const item = page.getByRole('button', { name: new RegExp(subject) });
+  await expect(item).toContainText('team@example.com');
+  await item.click();
+  await expect(selection).toHaveValue('*');
+  await page.getByRole('button', { name: 'Reply', exact: true }).click();
+  await expect(page.getByRole('dialog').getByRole('combobox', { name: 'From' })).toHaveValue('support@example.com');
+});
