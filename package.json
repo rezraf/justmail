@@ -14,12 +14,14 @@
     "push:keys": "node scripts/push-keys.mjs",
     "test:e2e": "playwright test",
     "lint": "eslint .",
-    "check:api": "node scripts/check-api.mjs"
+    "check:api": "node scripts/check-api.mjs",
+    "imap:sync": "node scripts/imap-sync.mjs"
   },
   "dependencies": {
     "@block65/webcrypto-web-push": "^2.0.0",
     "hono": "^4.13.23",
     "html-to-text": "^10.0.1",
+    "imapflow": "^2.12.2",
     "jose": "^6.2.18",
     "postal-mime": "^4.2.1"
   },

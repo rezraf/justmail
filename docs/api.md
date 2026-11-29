@@ -18,6 +18,8 @@ Fetch additional pages with the returned `cursor` while retaining the same `fold
 
 ## Import existing mail
 
+For a remote IMAP folder, use the [resumable IMAP connector](imap.md).
+
 Send original RFC 5322 bytes with `Content-Type: message/rfc822` and set `X-Envelope-From` to the sender address. Save a provider message ID on your side if synchronizing repeatedly. JustMail deduplicates byte-identical imports, but MIME headers added during forwarding can change the bytes.
 
 ```sh
