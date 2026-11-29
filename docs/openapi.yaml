@@ -3,7 +3,7 @@ info:
   title: JustMail API
   version: 1.0.0
   description: >-
-    A single-mailbox API behind Cloudflare Access. Server integrations send both
+    A multi-mailbox API behind Cloudflare Access. Server integrations send both
     Access service headers. Signed-in browser requests use the Access session
     cookie and must supply a same-origin Origin header on writes.
 servers:
@@ -28,6 +28,9 @@ paths:
                 properties:
                   address: { type: string, format: email }
                   pushKey: { type: string, nullable: true }
+                  mailboxes:
+                    type: array
+                    items: { $ref: '#/components/schemas/Mailbox' }
         '401': { $ref: '#/components/responses/Unauthorized' }
   /diagnostics:
     get:
@@ -55,6 +58,7 @@ paths:
       operationId: listMessages
       summary: List a page of messages and the inbox unread count
       parameters:
+        - $ref: '#/components/parameters/Mailbox'
         - name: folder
           in: query
           schema:
@@ -145,6 +149,7 @@ paths:
       security:
         - accessSession: []
       parameters:
+        - $ref: '#/components/parameters/Mailbox'
         - name: q
           in: query
           schema: { type: string, maxLength: 200 }
@@ -229,11 +234,63 @@ paths:
         '200': { $ref: '#/components/responses/Download' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/Missing' }
+  /connectors/imap:
+    get:
+      operationId: getImapStatus
+      summary: Read the last sync result as the owner
+      security:
+        - accessSession: []
+      parameters:
+        - $ref: '#/components/parameters/Mailbox'
+      responses:
+        '200':
+          description: The most recent report, or null if the connector has not reported.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: object
+                    nullable: true
+                    properties:
+                      state: { type: string, enum: [completed, failed] }
+                      imported: { type: integer }
+                      existing: { type: integer }
+                      remaining: { type: integer }
+                      checked_at: { type: integer, format: int64 }
+        '404': { $ref: '#/components/responses/Missing' }
+    post:
+      operationId: recordImapStatus
+      summary: Store the result of an IMAP sync run
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mailbox, state, imported, existing, remaining]
+              properties:
+                mailbox: { type: string }
+                state: { type: string, enum: [completed, failed] }
+                imported: { type: integer, minimum: 0 }
+                existing: { type: integer, minimum: 0 }
+                remaining: { type: integer, minimum: 0 }
+      responses:
+        '204': { description: Updated sync status }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/Missing' }
   /import:
     post:
       operationId: importMessage
       summary: Import an original email into the inbox
       parameters:
+        - name: X-Mailbox
+          in: header
+          schema: { type: string, default: default }
+        - name: X-Envelope-To
+          in: header
+          schema: { type: string, format: email }
         - name: X-Envelope-From
           in: header
           required: true
@@ -274,6 +331,8 @@ paths:
                 subject: { type: string, maxLength: 240 }
                 text: { type: string, minLength: 1, maxLength: 100000 }
                 replyTo: { type: string, nullable: true }
+                mailbox: { type: string }
+                from: { type: string, format: email }
                 draftId:
                   type: string
                   format: uuid
@@ -288,6 +347,8 @@ paths:
                 subject: { type: string, maxLength: 240 }
                 text: { type: string, minLength: 1, maxLength: 100000 }
                 replyTo: { type: string }
+                mailbox: { type: string }
+                from: { type: string, format: email }
                 draftId:
                   type: string
                   format: uuid
@@ -369,6 +430,10 @@ components:
     accessClientSecret: { type: apiKey, in: header, name: CF-Access-Client-Secret }
     accessSession: { type: apiKey, in: cookie, name: CF_Authorization }
   parameters:
+    Mailbox:
+      name: mailbox
+      in: query
+      schema: { type: string, default: default }
     MessageId:
       name: id
       in: path
@@ -411,6 +476,21 @@ components:
         application/json:
           schema: { $ref: '#/components/schemas/Draft' }
   schemas:
+    Mailbox:
+      type: object
+      required: [id, address, mode, aliases]
+      properties:
+        id: { type: string }
+        address: { type: string, format: email }
+        mode: { type: string, enum: [cloudflare, imap-smtp] }
+        aliases:
+          type: array
+          items:
+            type: object
+            required: [address, send]
+            properties:
+              address: { type: string, format: email }
+              send: { type: boolean }
     Folder:
       type: string
       enum: [inbox, sent, archive, trash]
@@ -437,6 +517,8 @@ components:
         subject: { type: string, maxLength: 240 }
         body: { type: string, maxLength: 100000 }
         reply_to: { type: string, nullable: true }
+        mailbox_id: { type: string, default: default }
+        sender: { type: string, format: email, nullable: true }
         revision:
           type: integer
           minimum: 0
@@ -462,6 +544,7 @@ components:
         preview: { type: string }
         received_at: { type: integer, format: int64, description: Unix epoch milliseconds }
         is_read: { type: integer, enum: [0, 1] }
+        mailbox_id: { type: string }
     Message:
       allOf:
         - $ref: '#/components/schemas/MessageSummary'

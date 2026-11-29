@@ -14,6 +14,7 @@ Run the connector on a machine that can reach your mail provider's IMAP server a
    IMAP_USER=me@example.com
    IMAP_PASSWORD="replace-with-an-app-password"
    IMAP_FOLDER=INBOX
+   JUSTMAIL_MAILBOX=provider
    JUSTMAIL_URL=https://mail.example.com
    JUSTMAIL_ACCESS_CLIENT_ID=replace-with-client-id
    JUSTMAIL_ACCESS_CLIENT_SECRET=replace-with-client-secret
@@ -29,7 +30,7 @@ Run the connector on a machine that can reach your mail provider's IMAP server a
 
 For a recurring incremental run, use the same command under your scheduler, with a persistent working directory. The default limit is 100 messages per run and can be set from 1 to 1,000. Backfill starts at the lowest available UID; repeat until the reported remaining count reaches zero. Subsequent runs process only new UIDs. New arrivals after the scan starts are picked up on the next run.
 
-For a second account or folder, use a separate environment file and `--state .justmail/second-folder.json`. This connector imports into the JustMail inbox. It does not mirror remote folders, flags or deletions. Displayed receipt time is the time the message was imported; the original dates and headers remain in its MIME download.
+Set `JUSTMAIL_MAILBOX` to a configured IMAP + SMTP mailbox ID to route imports and show sync status in the web app. Without it, the connector retains the original behavior of importing into the default mailbox. For a second account or folder, use a separate environment file and `--state .justmail/second-folder.json`. This connector imports into the JustMail inbox. It does not mirror remote folders, flags or deletions. Displayed receipt time is the time the message was imported; the original dates and headers remain in its MIME download.
 
 ## Checkpoints and recovery
 

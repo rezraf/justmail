@@ -15,7 +15,7 @@
   <div class="shell">
     <aside class="rail">
       <a class="brand" href="/" aria-label="JustMail"><img src="/icon-192.png" alt="">JustMail</a>
-      <button class="compose primary" id="compose"><span aria-hidden="true">＋</span> <span data-t="compose">Compose</span></button>
+      <button class="compose primary" id="compose" disabled><span aria-hidden="true">＋</span> <span data-t="compose">Compose</span></button>
       <nav id="folders" aria-label="Folders" data-t-label="folders">
         <button data-folder="inbox" aria-current="page"><span class="icon i-inbox" aria-hidden="true"></span><span data-t="inbox">Inbox</span><span id="unread"></span></button>
         <button data-folder="sent"><span class="icon i-send" aria-hidden="true"></span><span data-t="sent">Sent</span></button>
@@ -26,6 +26,7 @@
       <div class="rail-end">
         <button id="preferences" class="quiet" data-t-label="settings" aria-label="Settings"><span class="icon i-settings" aria-hidden="true"></span><span data-t="settings">Settings</span></button>
         <div id="mailbox" class="mailbox"></div>
+        <select id="mailbox-picker" data-t-label="selectMailbox" aria-label="Mailbox" hidden></select>
       </div>
     </aside>
     <main>
@@ -35,6 +36,7 @@
         <button id="refresh" class="square" data-t-label="refresh" aria-label="Refresh"><span class="icon i-refresh" aria-hidden="true"></span></button>
       </header>
       <p id="notice" role="status" hidden></p>
+      <p id="sync-status" class="sync-status" hidden></p>
       <div class="workspace">
         <section class="list" aria-labelledby="folder-title">
           <div id="messages"></div>
@@ -49,6 +51,7 @@
   <dialog id="compose-dialog" aria-labelledby="compose-title">
     <form id="compose-form">
       <header class="dialog-heading"><h2 id="compose-title" data-t="newMessage">New message</h2><button type="button" class="square" data-close data-t-label="close" aria-label="Close">×</button></header>
+      <label id="compose-from-label" hidden><span data-t="from">From</span><select name="from" id="compose-from"></select></label>
       <label><span data-t="to">To</span><input type="email" name="to" maxlength="254" required></label>
       <label><span data-t="subject">Subject</span><input name="subject" maxlength="240"></label>
       <label><span data-t="message">Message</span><textarea name="text" rows="9" maxlength="100000" required></textarea></label>

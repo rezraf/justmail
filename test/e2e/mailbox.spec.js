@@ -113,3 +113,14 @@ test('autosaved draft can be reopened in a fresh browser page', async ({ page, c
   await restored.getByRole('button', { name: 'Discard draft' }).click();
   await expect(reopened.getByRole('button', { name: new RegExp(subject) })).toHaveCount(0);
 });
+
+test('mailbox selector changes folders and alias choices in Compose', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('combobox', { name: 'Mailbox' }).selectOption('team');
+  await page.getByRole('button', { name: 'Compose' }).click();
+  const sender = page.getByRole('dialog').getByRole('combobox', { name: 'From' });
+  await expect(sender).toHaveValue('team@example.com');
+  await expect(sender.getByRole('option')).toHaveText(['team@example.com', 'support@example.com']);
+  await sender.selectOption('support@example.com');
+  await expect(sender).toHaveValue('support@example.com');
+});

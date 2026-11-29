@@ -137,7 +137,7 @@ test('deployment diagnostics report readiness without exposing mailbox content',
   const response = await request.get('/api/v1/diagnostics');
   expect(response.status()).toBe(200);
   expect(response.headers()['cache-control']).toContain('no-store');
-  expect(await response.json()).toEqual({ database: true, storage: true, sender: true, push: false });
+  expect(await response.json()).toEqual({ database: true, storage: true, sender: false, push: false });
 });
 
 test('finds full message text and groups replies even when the root arrives later', async ({ request }) => {
@@ -188,4 +188,49 @@ test('draft revisions protect parallel edits and accepted sends remove only the 
   expect((await send(2)).status()).toBe(202);
   expect((await request.get(path)).status()).toBe(404);
   expect((await send(2)).status()).toBe(202);
+});
+
+test('isolates mailbox mail and enables only allowed aliases for replies', async ({ request }) => {
+  const tag = randomUUID();
+  const subject = 'Mailboxes ' + tag;
+  const raw = eml(subject, tag);
+  const delivery = await request.post('/cdn-cgi/local/email', { params: { from, to: 'support@example.com' }, data: raw });
+  expect(delivery.ok(), await delivery.text()).toBe(true);
+  const mainImport = await importMail(request, raw);
+  expect(mainImport.status()).toBe(201);
+  const { id: mainId } = await mainImport.json();
+  const teamList = await request.get('/api/v1/messages', { params: { mailbox: 'team', q: tag } });
+  const [teamMessage] = (await teamList.json()).items;
+  expect(teamMessage).toMatchObject({ recipient: 'support@example.com', mailbox_id: 'team' });
+  expect(teamMessage.id).not.toBe(mainId);
+  const thread = await request.get('/api/v1/messages/' + mainId + '/thread');
+  expect((await thread.json()).items.map(item => item.id)).toEqual([mainId]);
+
+  const key = randomUUID();
+  const send = fields => request.post('/api/v1/send', { headers: { ...origin, 'Idempotency-Key': key },
+    data: { to: from, subject, text: 'Thanks', replyTo: teamMessage.id, ...fields } });
+  expect(await (await send({ from: 'receipts@example.com' })).json()).toEqual({ error: 'invalid_sender' });
+  expect(await (await send({ mailbox: 'default' })).json()).toEqual({ error: 'mailbox_missing' });
+  expect((await send({})).status()).toBe(202);
+  expect(await (await request.get('/api/v1/messages/' + key)).json())
+    .toMatchObject({ mailbox_id: 'team', sender: 'support@example.com', folder: 'sent' });
+});
+
+test('provider imports route to their selected mailbox and expose sync status', async ({ request }) => {
+  const tag = randomUUID();
+  const raw = eml('Provider ' + tag, tag).replace('To: me@example.com', 'To: remote-alias@example.com');
+  const imported = await request.post('/api/v1/import', { data: raw, headers: {
+    ...origin, 'Content-Type': 'message/rfc822', 'X-Envelope-From': from, 'X-Mailbox': 'provider',
+  } });
+  expect(imported.status()).toBe(201);
+  const { id } = await imported.json();
+  expect(await (await request.get('/api/v1/messages/' + id)).json())
+    .toMatchObject({ mailbox_id: 'provider', recipient: 'remote-alias@example.com' });
+  const status = { mailbox: 'provider', state: 'completed', imported: 1, existing: 0, remaining: 2 };
+  expect((await request.post('/api/v1/connectors/imap', { headers: origin, data: status })).status()).toBe(204);
+  const reported = await request.get('/api/v1/connectors/imap?mailbox=provider');
+  expect((await reported.json()).status).toMatchObject({ state: 'completed', imported: 1, existing: 0, remaining: 2 });
+  const send = await request.post('/api/v1/send', { headers: { ...origin, 'Idempotency-Key': randomUUID() },
+    data: { to: from, subject: 'Provider reply', text: 'Test', replyTo: id } });
+  expect(await send.json()).toEqual({ error: 'smtp_unconfigured' });
 });
