@@ -1,0 +1,108 @@
+import PostalMime from 'postal-mime';
+import { convert } from 'html-to-text';
+
+export const maxRawSize = 10 * 1024 * 1024;
+export const emailPattern = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i;
+
+export async function readLimited(stream, limit) {
+  if (!stream) throw new RangeError('Missing body');
+  const reader = stream.getReader();
+  const chunks = [];
+  let size = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > limit) {
+        await reader.cancel();
+        throw new RangeError('Body too large');
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return bytes;
+}
+
+export async function digest(value) {
+  return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', value)),
+    byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+export async function parseMail(raw) {
+  return PostalMime.parse(raw, { attachmentEncoding: 'arraybuffer' });
+}
+
+export async function ingest(env, raw, from, to) {
+  const id = await digest(raw);
+  const existing = await env.DB.prepare('SELECT id FROM messages WHERE id = ?').bind(id).first();
+  if (existing) return { id, created: false };
+
+  const parsed = await parseMail(raw);
+  const body = (parsed.text ?? convert(parsed.html ?? '', { wordwrap: false, selectors: [
+    { selector: 'img', format: 'skip' },
+  ] })).slice(0, 300_000);
+  const internetId = /^<[^<>\s@]+@[^<>\s@]+>$/.test(parsed.messageId ?? '') && parsed.messageId.length < 500
+    ? parsed.messageId : null;
+  const replyTo = [parsed.replyTo?.[0]?.address, parsed.from?.address, from]
+    .find(address => emailPattern.test(address ?? '')) ?? null;
+  const attachments = parsed.attachments.slice(0, 200).map(({ filename, content }, index) => ({
+    index, name: (filename || 'attachment').slice(0, 240), size: content.byteLength,
+  }));
+  const subject = (parsed.subject ?? '').slice(0, 998);
+  const preview = body.replace(/\s+/g, ' ').trim().slice(0, 180);
+  const searchText = [from, parsed.from?.address, parsed.from?.name?.slice(0, 250), to, subject, preview].join(' ').toLowerCase();
+  await env.MAIL.put(`raw/${id}`, raw);
+  const { meta } = await env.DB.prepare(`
+    INSERT INTO messages
+      (id, direction, folder, sender, recipient, reply_to, internet_id, subject, body, preview, attachments, search_text, received_at)
+    VALUES (?, 'received', 'inbox', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(id) DO NOTHING
+  `).bind(id, from, to, replyTo, internetId, subject, body, preview,
+    JSON.stringify(attachments), searchText, Date.now()).run();
+  return { id, created: meta.changes === 1 };
+}
+
+export async function submit(env, id, { to, subject, text }, reply) {
+  const fingerprint = await digest(new TextEncoder().encode(JSON.stringify([to, subject, text, reply?.id ?? null])));
+  const insert = await env.DB.prepare(`
+    INSERT INTO submissions (id, fingerprint, state) VALUES (?, ?, 'pending') ON CONFLICT(id) DO NOTHING
+  `).bind(id, fingerprint).run();
+
+  if (insert.meta.changes === 0) {
+    const previous = await env.DB.prepare('SELECT * FROM submissions WHERE id = ?').bind(id).first();
+    if (previous?.fingerprint !== fingerprint) return { error: 'idempotency_conflict', status: 409 };
+    if (previous.state === 'accepted') return { id, providerId: previous.provider_id };
+    return { error: 'send_unknown', status: 409 };
+  }
+
+  let receipt;
+  try {
+    const headers = reply?.internet_id ? {
+      'In-Reply-To': reply.internet_id, References: reply.internet_id,
+    } : undefined;
+    receipt = await env.EMAIL.send({ from: env.MAILBOX_ADDRESS, to, subject, text, headers });
+  } catch {
+    return { error: 'send_unknown', status: 502 };
+  }
+
+  const preview = text.replace(/\s+/g, ' ').trim().slice(0, 180);
+  const searchText = [env.MAILBOX_ADDRESS, to, subject, preview].join(' ').toLowerCase();
+  await env.DB.batch([
+    env.DB.prepare(`
+      INSERT INTO messages (id, direction, folder, sender, recipient, subject, body, preview, search_text, received_at, is_read)
+      VALUES (?, 'sent', 'sent', ?, ?, ?, ?, ?, ?, ?, 1)
+    `).bind(id, env.MAILBOX_ADDRESS, to, subject, text, preview, searchText, Date.now()),
+    env.DB.prepare("UPDATE submissions SET state = 'accepted', provider_id = ? WHERE id = ?")
+      .bind(receipt?.messageId ?? null, id),
+  ]);
+  return { id, providerId: receipt?.messageId ?? null };
+}

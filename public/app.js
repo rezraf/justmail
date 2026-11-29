@@ -1,0 +1,410 @@
+import { catalog } from './i18n.js';
+
+const $ = id => document.getElementById(id);
+const apiRoot = '/api/v1';
+let locale = 'en';
+let folder = 'inbox';
+let session = {};
+let items = [];
+let cursor;
+let opened;
+let requestNumber = 0;
+let detailNumber = 0;
+let listStatus = 'loading';
+let registration;
+let subscription;
+let replyTo;
+let submission;
+let sending = false;
+
+try {
+  const choice = localStorage.getItem('justmail-language') || navigator.language?.split('-')[0];
+  if (Object.hasOwn(catalog, choice)) locale = choice;
+} catch { /* Storage can be disabled. */ }
+
+const t = key => catalog[locale][key] ?? catalog[locale].request_failed;
+
+function node(tag, className, label) {
+  const element = document.createElement(tag);
+  if (className) element.className = className;
+  if (label !== undefined) element.textContent = label;
+  return element;
+}
+
+function button(key, action, className = 'quiet') {
+  const element = node('button', className, t(key));
+  element.type = 'button';
+  element.addEventListener('click', action);
+  return element;
+}
+
+function showStatus(id, key) {
+  const element = $(id);
+  element.dataset.status = key ?? '';
+  element.textContent = key ? t(key) : '';
+  element.hidden = !key;
+}
+
+function applyLocale() {
+  document.documentElement.lang = locale;
+  $('language').value = locale;
+  document.querySelectorAll('[data-t]').forEach(element => { element.textContent = t(element.dataset.t); });
+  document.querySelectorAll('[data-t-label]').forEach(element => element.setAttribute('aria-label', t(element.dataset.tLabel)));
+  document.querySelectorAll('[data-t-placeholder]').forEach(element => { element.placeholder = t(element.dataset.tPlaceholder); });
+  for (const id of ['notice', 'send-status', 'settings-status']) showStatus(id, $(id).dataset.status);
+  renderList();
+  renderDetail();
+  renderPush();
+}
+
+async function api(path, options = {}) {
+  const response = await fetch(apiRoot + path, { ...options, cache: 'no-store', redirect: 'manual' });
+  if (response.type === 'opaqueredirect' || response.status === 401) throw new Error('authentication_required');
+  if (response.status === 204) return null;
+  const result = await response.json().catch(() => { throw new Error('request_failed'); });
+  if (!response.ok) throw new Error(result.error ?? 'request_failed');
+  return result;
+}
+
+function json(method, body, headers) {
+  return { method, body: JSON.stringify(body), headers: { 'Content-Type': 'application/json', ...headers } };
+}
+
+function showError(id, error) {
+  showStatus(id, Object.hasOwn(catalog.en, error.message) ? error.message : 'request_failed');
+}
+
+function dateLabel(timestamp, detailed = false) {
+  return new Intl.DateTimeFormat(locale, detailed
+    ? { dateStyle: 'long', timeStyle: 'short' } : { month: 'short', day: 'numeric' }).format(timestamp);
+}
+
+function renderList() {
+  $('folder-title').textContent = t(folder);
+  for (const control of $('folders').querySelectorAll('button')) {
+    if (control.dataset.folder === folder) control.setAttribute('aria-current', 'page');
+    else control.removeAttribute('aria-current');
+  }
+  const focusedId = document.activeElement?.closest('.mail-row')?.dataset.id;
+  const rows = items.map(item => {
+    const row = node('button', 'mail-row');
+    row.dataset.id = item.id;
+    if (item.id === opened?.id) row.setAttribute('aria-current', 'true');
+    const dot = node('span', item.is_read ? '' : 'dot');
+    if (!item.is_read) dot.setAttribute('aria-label', t('unread'));
+    row.append(dot, node('strong', '', item.direction === 'received' ? item.sender : item.recipient),
+      node('time', '', dateLabel(item.received_at)),
+      node('span', 'line subject', item.subject || t('noSubject')),
+      node('span', 'line snippet', item.preview));
+    row.addEventListener('click', () => openMessage(item.id, true));
+    return row;
+  });
+  $('messages').replaceChildren(...(rows.length ? rows
+    : [node('p', 'list-empty', t(listStatus || ($('search').value.trim() ? 'noResults' : 'empty')))]));
+  $('more').hidden = !cursor;
+  if (focusedId) rows.find(row => row.dataset.id === focusedId)?.focus();
+}
+
+async function loadList(append = false) {
+  const current = ++requestNumber;
+  const query = new URLSearchParams({ folder, q: $('search').value.trim() });
+  if (append && cursor) query.set('cursor', cursor);
+  $('more').disabled = true;
+  try {
+    const result = await api('/messages?' + query);
+    if (current !== requestNumber) return;
+    items = append ? [...items, ...result.items] : result.items;
+    cursor = result.cursor;
+    listStatus = '';
+    $('unread').textContent = result.unread || '';
+    renderList();
+  } catch (error) {
+    if (current !== requestNumber) return;
+    if (!items.length) listStatus = '';
+    renderList();
+    showError('notice', error);
+  } finally {
+    if (current === requestNumber) $('more').disabled = false;
+  }
+}
+
+function link(label, url) {
+  const control = node('a', 'quiet', label);
+  control.href = url;
+  return control;
+}
+
+function closeMessage() {
+  const previousId = opened?.id;
+  detailNumber++;
+  opened = null;
+  document.body.classList.remove('reading');
+  const url = new URL(location.href);
+  if (url.searchParams.has('message')) {
+    url.searchParams.delete('message');
+    history.replaceState(null, '', url);
+  }
+  renderDetail();
+  renderList();
+  $('messages').querySelector(`[data-id="${previousId}"]`)?.focus();
+}
+
+function renderDetail() {
+  if (!opened) {
+    const empty = node('div', 'empty');
+    const icon = node('img');
+    icon.src = '/icon-192.png';
+    icon.alt = '';
+    empty.append(icon, node('h2', '', t('pick')));
+    $('reader').replaceChildren(empty);
+    return;
+  }
+  const message = opened;
+  const path = apiRoot + '/messages/' + message.id;
+  const detail = node('div', 'message-detail');
+  const actions = node('div', 'actions');
+  actions.append(button('back', closeMessage, 'quiet back'));
+  if (message.direction === 'received' && message.reply_to) actions.append(button('reply', () => openCompose(message)));
+  actions.append(button(message.is_read ? 'markUnread' : 'markRead', () => updateMessage({ read: !message.is_read })));
+  const home = message.direction === 'received' ? 'inbox' : 'sent';
+  if (message.folder !== 'archive') actions.append(button('moveArchive', () => updateMessage({ folder: 'archive' })));
+  if (message.folder !== 'trash') actions.append(button('moveTrash', () => updateMessage({ folder: 'trash' })));
+  if (message.folder !== home) actions.append(button('restore', () => updateMessage({ folder: home })));
+  if (message.direction === 'received') actions.append(link(t('download'), path + '/raw'));
+  const metadata = node('div', 'message-meta');
+  metadata.append(node('span', '', t('from') + ' · ' + message.sender),
+    node('span', '', t('to') + ' · ' + message.recipient), node('time', '', dateLabel(message.received_at, true)));
+  const title = node('h2', '', message.subject || t('noSubject'));
+  title.tabIndex = -1;
+  detail.append(actions, title, metadata, node('p', 'message-body', message.body));
+  if (message.attachments.length) {
+    const attachments = node('div', 'actions');
+    attachments.setAttribute('aria-label', t('attachments'));
+    for (const part of message.attachments) attachments.append(link(part.name, path + '/attachments/' + part.index));
+    detail.append(attachments);
+  }
+  $('reader').replaceChildren(detail);
+}
+
+async function openMessage(id, focus = false) {
+  const current = ++detailNumber;
+  showStatus('notice');
+  try {
+    const message = await api('/messages/' + id);
+    if (current !== detailNumber) return;
+    opened = message;
+    document.body.classList.add('reading');
+    renderList();
+    renderDetail();
+    if (focus) $('reader').querySelector('h2')?.focus();
+    if (!opened.is_read) await updateMessage({ read: true });
+  } catch (error) {
+    if (current === detailNumber) showError('notice', error);
+  }
+}
+
+async function updateMessage(change) {
+  const id = opened?.id;
+  if (!id) return;
+  try {
+    await api('/messages/' + id, json('PATCH', change));
+    if (opened?.id === id) {
+      if (change.folder && change.folder !== folder) closeMessage();
+      else {
+        if (change.read !== undefined) opened.is_read = Number(change.read);
+        const keepHeading = document.activeElement === $('reader').querySelector('h2');
+        renderDetail();
+        if (keepHeading) $('reader').querySelector('h2')?.focus();
+      }
+    }
+    await loadList();
+  } catch (error) {
+    showError('notice', error);
+  }
+}
+
+function changeFolder(next) {
+  closeMessage();
+  folder = next;
+  items = [];
+  cursor = null;
+  $('search').value = '';
+  listStatus = 'loading';
+  showStatus('notice');
+  renderList();
+  void loadList();
+}
+
+function openCompose(message) {
+  const form = $('compose-form');
+  const target = message?.id ?? null;
+  if (replyTo !== target) {
+    form.reset();
+    submission = null;
+    replyTo = target;
+    if (message) {
+      form.elements.to.value = message.reply_to;
+      form.elements.subject.value = (/^re:/i.test(message.subject) ? message.subject : 'Re: ' + message.subject).slice(0, 240);
+    }
+  }
+  showStatus('send-status');
+  $('compose-dialog').showModal();
+  form.elements[message ? 'text' : 'to'].focus();
+}
+
+$('compose-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  if (sending) return;
+  const form = event.currentTarget;
+  const data = Object.fromEntries(new FormData(form));
+  if (replyTo) data.replyTo = replyTo;
+  const fingerprint = JSON.stringify(data);
+  if (submission?.fingerprint !== fingerprint) submission = { fingerprint, key: crypto.randomUUID() };
+  if (!data.text.trim()) return showStatus('send-status', 'invalid_message');
+
+  const submit = form.querySelector('button[type=submit], footer button');
+  sending = true;
+  submit.disabled = true;
+  showStatus('send-status', 'loading');
+  try {
+    await api('/send', json('POST', data, { 'Idempotency-Key': submission.key }));
+    form.reset();
+    submission = null;
+    replyTo = undefined;
+    $('compose-dialog').close();
+    if (folder === 'sent') await loadList();
+    showStatus('notice', 'sentAccepted');
+  } catch (error) {
+    showError('send-status', error);
+  } finally {
+    sending = false;
+    submit.disabled = false;
+  }
+});
+
+const pushAvailable = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+function renderPush() {
+  const available = pushAvailable();
+  $('push-help').textContent = t(!available ? 'pushUnsupported' : !session.pushKey ? 'pushUnconfigured' : 'pushHelp');
+  $('push-toggle').textContent = t(subscription ? 'disablePush' : 'enablePush');
+  $('push-toggle').hidden = !available || !session.pushKey || !registration;
+  $('push-test').hidden = $('push-toggle').hidden || !subscription;
+}
+
+function keyBytes(value) {
+  const base64 = value.replace(/-/g, '+').replace(/_/g, '/');
+  return Uint8Array.from(atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, '=')), char => char.charCodeAt(0));
+}
+
+$('push-toggle').addEventListener('click', async event => {
+  const toggle = event.currentTarget;
+  toggle.disabled = true;
+  showStatus('settings-status');
+  try {
+    if (subscription) {
+      await api('/push/unsubscribe', json('POST', subscription));
+      await subscription.unsubscribe();
+      subscription = null;
+    } else {
+      if (await Notification.requestPermission() !== 'granted') return showStatus('settings-status', 'pushDenied');
+      const candidate = await registration.pushManager.subscribe({
+        userVisibleOnly: true, applicationServerKey: keyBytes(session.pushKey),
+      });
+      try { await api('/push/subscribe', json('POST', candidate)); }
+      catch (error) { await candidate.unsubscribe(); throw error; }
+      subscription = candidate;
+    }
+  } catch (error) {
+    showError('settings-status', error);
+  } finally {
+    toggle.disabled = false;
+    renderPush();
+  }
+});
+
+$('push-test').addEventListener('click', async event => {
+  const control = event.currentTarget;
+  control.disabled = true;
+  try {
+    await api('/push/test', json('POST', subscription));
+    showStatus('settings-status', 'testAccepted');
+  } catch (error) { showError('settings-status', error); }
+  finally { control.disabled = false; }
+});
+
+$('import-button').addEventListener('click', () => $('import-file').click());
+$('import-file').addEventListener('change', async event => {
+  const input = event.currentTarget;
+  const file = input.files[0];
+  input.value = '';
+  if (!file) return;
+  const from = prompt(t('envelope'), '');
+  if (!from?.trim()) return;
+  $('import-button').disabled = true;
+  showStatus('settings-status', 'loading');
+  try {
+    const result = await api('/import', { method: 'POST', body: file,
+      headers: { 'Content-Type': 'message/rfc822', 'X-Envelope-From': from.trim() } });
+    showStatus('settings-status', result.created ? 'imported' : 'alreadyImported');
+    if (folder === 'inbox') await loadList();
+  } catch (error) { showError('settings-status', error); }
+  finally { $('import-button').disabled = false; }
+});
+
+$('folders').addEventListener('click', event => {
+  const control = event.target.closest('[data-folder]');
+  if (control) changeFolder(control.dataset.folder);
+});
+$('compose').addEventListener('click', () => openCompose());
+$('refresh').addEventListener('click', () => { showStatus('notice'); void loadList(); });
+$('more').addEventListener('click', () => loadList(true));
+$('preferences').addEventListener('click', () => $('settings-dialog').showModal());
+
+let searchTimer;
+$('search').addEventListener('input', () => {
+  requestNumber++;
+  cursor = null;
+  $('more').hidden = true;
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => loadList(), 180);
+});
+
+for (const dialog of document.querySelectorAll('dialog')) {
+  dialog.querySelector('[data-close]').addEventListener('click', () => {
+    if (dialog.id !== 'compose-dialog' || !sending) dialog.close();
+  });
+  dialog.addEventListener('cancel', event => {
+    if (dialog.id === 'compose-dialog' && sending) event.preventDefault();
+  });
+}
+$('language').addEventListener('change', event => {
+  locale = event.currentTarget.value;
+  try { localStorage.setItem('justmail-language', locale); } catch { /* Optional preference. */ }
+  applyLocale();
+});
+
+async function start() {
+  applyLocale();
+  try {
+    session = await api('/session');
+    $('mailbox').textContent = session.address;
+    await loadList();
+    const target = new URL(location.href).searchParams.get('message');
+    if (/^[a-f0-9]{64}$/.test(target ?? '')) void openMessage(target);
+  } catch (error) {
+    listStatus = '';
+    renderList();
+    showError('notice', error);
+  }
+
+  if ('serviceWorker' in navigator && session.address) {
+    try {
+      await navigator.serviceWorker.register('/sw.js');
+      registration = await navigator.serviceWorker.ready;
+      if (pushAvailable()) subscription = await registration.pushManager.getSubscription();
+    } catch { /* The web inbox remains usable independently of the service worker. */ }
+    renderPush();
+  }
+}
+
+void start();

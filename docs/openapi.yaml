@@ -1,0 +1,310 @@
+openapi: 3.0.3
+info:
+  title: JustMail API
+  version: 1.0.0
+  description: >-
+    A single-mailbox API behind Cloudflare Access. Server integrations send both
+    Access service headers. Signed-in browser requests use the Access session
+    cookie and must supply a same-origin Origin header on writes.
+servers:
+  - url: /api/v1
+security:
+  - accessClientId: []
+    accessClientSecret: []
+  - accessSession: []
+paths:
+  /session:
+    get:
+      operationId: getSession
+      summary: Get the mailbox address and browser push key
+      responses:
+        '200':
+          description: Mailbox session
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [address, pushKey]
+                properties:
+                  address: { type: string, format: email }
+                  pushKey: { type: string, nullable: true }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /messages:
+    get:
+      operationId: listMessages
+      summary: List a page of messages and the inbox unread count
+      parameters:
+        - name: folder
+          in: query
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Folder'
+            default: inbox
+        - name: q
+          in: query
+          description: Case-insensitive substring in addresses, subject or preview.
+          schema: { type: string, maxLength: 200 }
+        - name: cursor
+          in: query
+          description: Opaque cursor returned by a previous page with the same filters.
+          schema: { type: string }
+      responses:
+        '200':
+          description: Message page, newest first
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, cursor, unread]
+                properties:
+                  items:
+                    type: array
+                    maxItems: 40
+                    items: { $ref: '#/components/schemas/MessageSummary' }
+                  cursor: { type: string, nullable: true }
+                  unread: { type: integer, minimum: 0 }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /messages/{id}:
+    parameters:
+      - $ref: '#/components/parameters/MessageId'
+    get:
+      operationId: getMessage
+      summary: Read a message without changing read state
+      responses:
+        '200':
+          description: Message
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Message' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/Missing' }
+    patch:
+      operationId: updateMessage
+      summary: Change folder or read state
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              properties:
+                folder: { $ref: '#/components/schemas/Folder' }
+                read: { type: boolean }
+      responses:
+        '204': { description: Message updated }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/Missing' }
+  /messages/{id}/raw:
+    parameters:
+      - $ref: '#/components/parameters/MessageId'
+    get:
+      operationId: downloadOriginal
+      summary: Download the original MIME of a received message
+      responses:
+        '200': { $ref: '#/components/responses/Download' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/Missing' }
+  /messages/{id}/attachments/{index}:
+    parameters:
+      - $ref: '#/components/parameters/MessageId'
+      - name: index
+        in: path
+        required: true
+        schema: { type: integer, minimum: 0 }
+    get:
+      operationId: downloadAttachment
+      summary: Download a received attachment
+      responses:
+        '200': { $ref: '#/components/responses/Download' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/Missing' }
+  /import:
+    post:
+      operationId: importMessage
+      summary: Import an original email into the inbox
+      parameters:
+        - name: X-Envelope-From
+          in: header
+          required: true
+          schema: { type: string, format: email }
+      requestBody:
+        description: RFC 5322 bytes, up to 10 MiB.
+        required: true
+        content:
+          message/rfc822:
+            schema: { type: string, format: binary }
+      responses:
+        '200': { $ref: '#/components/responses/Import' }
+        '201': { $ref: '#/components/responses/Import' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '413': { description: The email is over the size limit }
+        '415': { description: Expected message/rfc822 }
+  /send:
+    post:
+      operationId: sendMessage
+      summary: Submit a plain-text email or reply
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: UUID v4. Reuse this key with the same payload for retries.
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [to, subject, text]
+              properties:
+                to: { type: string, format: email }
+                subject: { type: string, maxLength: 240 }
+                text: { type: string, minLength: 1, maxLength: 100000 }
+                replyTo: { type: string, nullable: true }
+      responses:
+        '202':
+          description: Email accepted by the sending provider
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, providerId]
+                properties:
+                  id: { type: string, format: uuid }
+                  providerId: { type: string, nullable: true }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/Missing' }
+        '409':
+          description: The idempotency key conflicts or the previous outcome is unknown
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '413': { description: The request is over the size limit }
+        '415': { description: Expected application/json }
+        '502':
+          description: The sending provider did not confirm acceptance
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /push/{action}:
+    post:
+      operationId: managePush
+      summary: Subscribe, unsubscribe or test a browser's push subscription
+      security:
+        - accessSession: []
+      parameters:
+        - name: action
+          in: path
+          required: true
+          schema: { type: string, enum: [subscribe, unsubscribe, test] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [endpoint, keys]
+              properties:
+                endpoint: { type: string, format: uri }
+                keys:
+                  type: object
+                  required: [p256dh, auth]
+                  properties:
+                    p256dh: { type: string }
+                    auth: { type: string }
+      responses:
+        '204': { description: Action completed }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '502': { description: Push service did not accept the test }
+        '503': { description: Web Push is unconfigured }
+components:
+  securitySchemes:
+    accessClientId: { type: apiKey, in: header, name: CF-Access-Client-Id }
+    accessClientSecret: { type: apiKey, in: header, name: CF-Access-Client-Secret }
+    accessSession: { type: apiKey, in: cookie, name: CF_Authorization }
+  parameters:
+    MessageId:
+      name: id
+      in: path
+      required: true
+      description: JustMail ID from the message list or a send/import response.
+      schema: { type: string }
+  responses:
+    BadRequest:
+      description: Invalid request parameters
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Unauthorized:
+      description: Missing or invalid Cloudflare Access authentication
+    Forbidden:
+      description: The authenticated identity or request origin is not permitted
+    Missing:
+      description: Message or attachment not found
+    Download:
+      description: File streamed as an attachment
+      headers:
+        Content-Disposition:
+          schema: { type: string }
+      content:
+        application/octet-stream:
+          schema: { type: string, format: binary }
+    Import:
+      description: The imported message ID and whether it was newly stored
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [id, created]
+            properties:
+              id: { type: string }
+              created: { type: boolean }
+  schemas:
+    Folder:
+      type: string
+      enum: [inbox, sent, archive, trash]
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string }
+    MessageSummary:
+      type: object
+      required: [id, direction, folder, sender, recipient, subject, preview, received_at, is_read]
+      properties:
+        id: { type: string }
+        direction: { type: string, enum: [received, sent] }
+        folder: { $ref: '#/components/schemas/Folder' }
+        sender: { type: string }
+        recipient: { type: string }
+        subject: { type: string }
+        preview: { type: string }
+        received_at: { type: integer, format: int64, description: Unix epoch milliseconds }
+        is_read: { type: integer, enum: [0, 1] }
+    Message:
+      allOf:
+        - $ref: '#/components/schemas/MessageSummary'
+        - type: object
+          required: [body, reply_to, attachments]
+          properties:
+            body: { type: string }
+            reply_to: { type: string, nullable: true }
+            attachments:
+              type: array
+              items:
+                type: object
+                required: [index, name, size]
+                properties:
+                  index: { type: integer, minimum: 0 }
+                  name: { type: string }
+                  size: { type: integer, minimum: 0 }

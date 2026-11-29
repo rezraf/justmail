@@ -1,0 +1,47 @@
+# Integrate with JustMail
+
+Every endpoint is scoped to the mailbox configured for the deployment. API responses have `Cache-Control: private, no-store`. See [OpenAPI](openapi.yaml) for endpoints and response shapes.
+
+## Authenticate a backend
+
+1. Create a [Cloudflare Access service token](https://developers.cloudflare.com/cloudflare-one/access-controls/service-credentials/service-tokens/) and add a **Service Auth** policy including that token to the same Access application.
+2. Generate your configuration with `npm run setup -- … --service-id YOUR_CLIENT_ID`, or add `ACCESS_SERVICE_ID` to the production Wrangler variables and redeploy.
+3. Pass `CF-Access-Client-Id` and `CF-Access-Client-Secret` on requests. Keep the secret on the server. The service token has mailbox API access, including sending and reading messages. Browser sessions use the Access login and send a same-origin `Origin` on write operations.
+
+```sh
+curl --fail-with-body 'https://mail.example.com/api/v1/messages?folder=inbox&q=receipt' \
+  -H "CF-Access-Client-Id: $ACCESS_CLIENT_ID" \
+  -H "CF-Access-Client-Secret: $ACCESS_CLIENT_SECRET"
+```
+
+Fetch additional pages with the returned `cursor` while retaining the same `folder` and `q`. The cursor is opaque to clients.
+
+## Import existing mail
+
+Send original RFC 5322 bytes with `Content-Type: message/rfc822` and set `X-Envelope-From` to the sender address. Save a provider message ID on your side if synchronizing repeatedly. JustMail deduplicates byte-identical imports, but MIME headers added during forwarding can change the bytes.
+
+```sh
+curl --fail-with-body 'https://mail.example.com/api/v1/import' \
+  -H "CF-Access-Client-Id: $ACCESS_CLIENT_ID" \
+  -H "CF-Access-Client-Secret: $ACCESS_CLIENT_SECRET" \
+  -H 'Content-Type: message/rfc822' \
+  -H 'X-Envelope-From: sender@example.com' \
+  --data-binary @message.eml
+```
+
+The response is `201` for a new message and `200` for an existing one.
+
+## Send mail
+
+Create a UUID v4 for the `Idempotency-Key` header. Use the same key and payload when retrying after a network interruption. Change the key only for a new submission. Set `replyTo` to the JustMail ID of a received message to attach reply headers when its original Message-ID is available.
+
+```sh
+curl --fail-with-body 'https://mail.example.com/api/v1/send' \
+  -H "CF-Access-Client-Id: $ACCESS_CLIENT_ID" \
+  -H "CF-Access-Client-Secret: $ACCESS_CLIENT_SECRET" \
+  -H 'Content-Type: application/json' \
+  -H "Idempotency-Key: $(node -p 'crypto.randomUUID()')" \
+  --data '{"to":"recipient@example.com","subject":"Hello","text":"Hi from JustMail."}'
+```
+
+A `202` confirms provider acceptance. If the API returns `send_unknown`, reconcile the original submission in Email Sending before deciding whether to send again. A conflicting key returns `409`.

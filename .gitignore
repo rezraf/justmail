@@ -1,0 +1,8 @@
+/node_modules/
+/.wrangler/
+/wrangler.production.json
+/.dev.vars*
+/.env*
+/.omx/
+/playwright-report/
+/test-results/

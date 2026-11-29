@@ -1,0 +1,36 @@
+{
+  "name": "justmail",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "^22.13.0 || >=24"
+  },
+  "scripts": {
+    "dev": "wrangler d1 migrations apply DB --local && wrangler dev --local",
+    "test": "node --test test/unit/*.test.js",
+    "check": "wrangler deploy --dry-run --outdir .wrangler/build",
+    "setup": "node scripts/setup.mjs",
+    "push:keys": "node scripts/push-keys.mjs",
+    "test:e2e": "playwright test",
+    "lint": "eslint .",
+    "check:api": "node scripts/check-api.mjs"
+  },
+  "dependencies": {
+    "@block65/webcrypto-web-push": "^2.0.0",
+    "hono": "^4.13.23",
+    "html-to-text": "^10.0.1",
+    "jose": "^6.2.18",
+    "postal-mime": "^4.2.1"
+  },
+  "devDependencies": {
+    "@apidevtools/swagger-parser": "^13.1.0",
+    "@axe-core/playwright": "^4.14.1",
+    "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.65.1",
+    "eslint": "^10.16.0",
+    "globals": "^17.14.0",
+    "wrangler": "^4.169.1"
+  },
+  "license": "MIT"
+}
