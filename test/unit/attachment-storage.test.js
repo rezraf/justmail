@@ -1,40 +1,16 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { readFile, readdir } from 'node:fs/promises';
-import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { createApp } from '../../src/index.js';
+import { createTestDatabase } from './helpers/d1.js';
 
 test('a partial attachment storage failure sends nothing and lets the identical key retry', async t => {
-  const database = new DatabaseSync(':memory:');
-  t.after(() => database.close());
-  const migrations = new URL('../../migrations/', import.meta.url);
-  for (const name of (await readdir(migrations)).sort()) database.exec(await readFile(new URL(name, migrations), 'utf8'));
   const files = new Map();
   const sends = [];
   let failWrite = true;
   const origin = 'https://mail.example.com';
   const env = {
-    DB: {
-      prepare(sql) {
-        const query = database.prepare(sql);
-        return { bind: (...params) => ({
-          first: async () => query.get(...params),
-          run: async () => ({ meta: query.run(...params) }),
-        }) };
-      },
-      async batch(statements) {
-        database.exec('BEGIN');
-        try {
-          const results = await Promise.all(statements.map(statement => statement.run()));
-          database.exec('COMMIT');
-          return results;
-        } catch (error) {
-          database.exec('ROLLBACK');
-          throw error;
-        }
-      },
-    },
+    DB: await createTestDatabase(t),
     MAIL: {
       async put(key, bytes) {
         if (key.endsWith('/1') && failWrite) throw new Error('Synthetic R2 failure');

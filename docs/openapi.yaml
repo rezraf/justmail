@@ -26,7 +26,7 @@ paths:
                 type: object
                 required: [address, pushKey]
                 properties:
-                  address: { type: string, format: email }
+                  address: { type: string, format: email, nullable: true }
                   pushKey: { type: string, nullable: true }
                   mailboxes:
                     type: array
@@ -391,6 +391,57 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+  /webhooks/deliveries:
+    get:
+      operationId: listWebhookDeliveries
+      summary: Show the latest webhook delivery results to the owner
+      security:
+        - accessSession: []
+      responses:
+        '200':
+          description: Up to 40 recent deliveries
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/WebhookDelivery' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /webhooks/deliveries/{id}:
+    get:
+      operationId: getWebhookDelivery
+      summary: Show webhook attempts for one delivery to the owner
+      security:
+        - accessSession: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: The delivery and recorded attempts
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [delivery, attempts]
+                properties:
+                  delivery: { $ref: '#/components/schemas/WebhookDelivery' }
+                  attempts:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        attempt: { type: integer }
+                        outcome: { type: string }
+                        http_status: { type: integer, nullable: true }
+                        attempted_at: { type: integer, format: int64 }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/Missing' }
   /push/{action}:
     post:
       operationId: managePush
@@ -476,6 +527,17 @@ components:
         application/json:
           schema: { $ref: '#/components/schemas/Draft' }
   schemas:
+    WebhookDelivery:
+      type: object
+      properties:
+        id: { type: string }
+        endpoint_id: { type: string }
+        mailbox_id: { type: string }
+        message_id: { type: string }
+        status: { type: string, enum: [pending, delivered, failed] }
+        attempts: { type: integer }
+        next_at: { type: integer, format: int64 }
+        updated_at: { type: integer, format: int64 }
     Mailbox:
       type: object
       required: [id, address, mode, aliases]

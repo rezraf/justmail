@@ -20,6 +20,7 @@ let detailNumber = 0;
 let listStatus = 'loading';
 let registration;
 let diagnostics;
+let webhookDeliveries;
 let subscription;
 let replyTo;
 let submission;
@@ -67,6 +68,7 @@ function applyLocale() {
   renderPush();
   renderComposeAttachments();
   renderDiagnostics();
+  renderWebhookLog();
   renderImapStatus();
 }
 
@@ -630,6 +632,57 @@ $('check-deployment').addEventListener('click', async event => {
     showError('settings-status', error);
   } finally {
     renderDiagnostics();
+    button.disabled = false;
+  }
+});
+
+function renderWebhookLog() {
+  const list = $('webhook-results');
+  list.hidden = !webhookDeliveries;
+  if (!webhookDeliveries) return;
+  if (!webhookDeliveries.length) {
+    list.replaceChildren(node('li', '', t('noWebhooks')));
+    return;
+  }
+  list.replaceChildren(...webhookDeliveries.map(item => {
+    const row = node('li');
+    const details = node('details');
+    const title = node('summary', '', item.endpoint_id + ' · ' + t('delivery_' + item.status) +
+      ' · ' + dateLabel(item.updated_at, true));
+    details.append(title);
+    details.addEventListener('toggle', async () => {
+      if (!details.open || details.children.length > 1) return;
+      try {
+        const { attempts } = await api('/webhooks/deliveries/' + encodeURIComponent(item.id));
+        if (details.children.length > 1) return;
+        if (!attempts.length) details.append(node('p', '', t('noAttempts')));
+        else {
+          const entries = node('ol');
+          entries.append(...attempts.map(attempt => node('li', '',
+            t('attempt_' + attempt.outcome) + (attempt.http_status ? ' · HTTP ' + attempt.http_status : '') +
+            ' · ' + dateLabel(attempt.attempted_at, true))));
+          details.append(entries);
+        }
+      } catch {
+        showStatus('settings-status', 'request_failed');
+      }
+    });
+    row.append(details);
+    return row;
+  }));
+}
+
+$('load-webhooks').addEventListener('click', async event => {
+  const button = event.currentTarget;
+  button.disabled = true;
+  try {
+    const { items } = await api('/webhooks/deliveries');
+    webhookDeliveries = items;
+    renderWebhookLog();
+    showStatus('settings-status');
+  } catch (error) {
+    showError('settings-status', error);
+  } finally {
     button.disabled = false;
   }
 });

@@ -5,7 +5,7 @@ A self-hosted web inbox and email API for Cloudflare Workers. Receive mail on yo
 - Read and archive mail, browse conversations, search full message text, and resume saved drafts. Attach files to outgoing mail and download original messages and attachments.
 - Install the optional PWA and receive Web Push without putting message contents on the lock screen.
 - Use the interface in English, Russian, Spanish or German.
-- Sign in with Cloudflare Access. Authenticate integrations with an optional Access service token.
+- Sign in with Cloudflare Access. Authenticate integrations with mailbox-scoped Access service tokens and subscribe to signed new-mail webhooks.
 
 ```mermaid
 flowchart LR
