@@ -1,5 +1,13 @@
 export const catalog = {
   "en": {
+    "attachFiles": "Attach files",
+    "attachmentLimits": "Up to {count} files and {size} MiB total.",
+    "removeFile": "Remove",
+    "removeAttachment": "Remove {file}",
+    "invalid_attachment": "Choose non-empty files with valid file names.",
+    "attachment_limit": "Attachments exceed the file count or combined size limit.",
+    "attachment_storage_failed": "Could not store the attachments. Try sending again.",
+    "idempotency_conflict": "This send key was used with different content.",
     "compose": "Compose",
     "unread": "Unread",
     "folders": "Folders",
@@ -58,6 +66,14 @@ export const catalog = {
     "request_failed": "The request failed. Try again."
   },
   "ru": {
+    "attachFiles": "Прикрепить файлы",
+    "attachmentLimits": "До {count} файлов, всего до {size} МиБ.",
+    "removeFile": "Удалить",
+    "removeAttachment": "Удалить {file}",
+    "invalid_attachment": "Выберите непустые файлы с допустимыми именами.",
+    "attachment_limit": "Превышен лимит количества или общего размера вложений.",
+    "attachment_storage_failed": "Не удалось сохранить вложения. Повторите отправку.",
+    "idempotency_conflict": "Этот ключ отправки уже использован с другим содержимым.",
     "unread": "Непрочитанное",
     "compose": "Написать",
     "folders": "Папки",
@@ -116,6 +132,14 @@ export const catalog = {
     "request_failed": "Не удалось выполнить запрос. Попробуйте ещё раз."
   },
   "es": {
+    "attachFiles": "Adjuntar archivos",
+    "attachmentLimits": "Hasta {count} archivos y {size} MiB en total.",
+    "removeFile": "Quitar",
+    "removeAttachment": "Quitar {file}",
+    "invalid_attachment": "Elige archivos no vacíos con nombres válidos.",
+    "attachment_limit": "Se superó el límite de cantidad o tamaño total de los archivos.",
+    "attachment_storage_failed": "No se pudieron guardar los adjuntos. Intenta enviarlos de nuevo.",
+    "idempotency_conflict": "Esta clave de envío ya se usó con otro contenido.",
     "unread": "No leído",
     "compose": "Redactar",
     "folders": "Carpetas",
@@ -174,6 +198,14 @@ export const catalog = {
     "request_failed": "La solicitud falló. Inténtalo de nuevo."
   },
   "de": {
+    "attachFiles": "Dateien anhängen",
+    "attachmentLimits": "Bis zu {count} Dateien und insgesamt {size} MiB.",
+    "removeFile": "Entfernen",
+    "removeAttachment": "{file} entfernen",
+    "invalid_attachment": "Wähle nicht leere Dateien mit gültigen Dateinamen.",
+    "attachment_limit": "Die Anzahl oder Gesamtgröße der Anhänge überschreitet das Limit.",
+    "attachment_storage_failed": "Die Anhänge konnten nicht gespeichert werden. Versuche erneut zu senden.",
+    "idempotency_conflict": "Dieser Sendeschlüssel wurde mit anderen Inhalten verwendet.",
     "unread": "Ungelesen",
     "compose": "Verfassen",
     "folders": "Ordner",

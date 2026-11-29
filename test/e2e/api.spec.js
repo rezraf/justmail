@@ -78,3 +78,57 @@ test('pagination returns matching rows once across the page boundary', async ({ 
   expect(last.cursor).toBeNull();
   expect(new Set([...first.items, ...last.items].map(item => item.id)).size).toBe(41);
 });
+
+test('multipart send persists binary attachments and fingerprints file content', async ({ request }) => {
+  const id = randomUUID();
+  const headers = { ...origin, 'Idempotency-Key': id };
+  const content = Buffer.from([0, 127, 128, 255, 13, 10, 42]);
+  const send = bytes => {
+    const multipart = new FormData();
+    multipart.append('to', from);
+    multipart.append('subject', 'Attached ' + id);
+    multipart.append('text', 'Here are the files.');
+    multipart.append('attachments', new Blob([bytes], { type: 'application/octet-stream' }), 'réponse.bin');
+    multipart.append('attachments', new Blob(['Second file'], { type: 'text/plain' }), 'notes.txt');
+    return request.post('/api/v1/send', { headers, multipart });
+  };
+  const first = await send(content);
+  expect(first.status(), await first.text()).toBe(202);
+  expect(await (await send(content)).json()).toEqual(await first.json());
+  const collision = await send(Buffer.from([1, ...content.subarray(1)]));
+  expect(collision.status()).toBe(409);
+  expect(await collision.json()).toEqual({ error: 'idempotency_conflict' });
+
+  const path = '/api/v1/messages/' + id;
+  const sent = await request.get(path);
+  const message = await sent.json();
+  expect(message).toMatchObject({ folder: 'sent', attachments: [
+    { index: 0, name: 'réponse.bin', size: 7 }, { index: 1, name: 'notes.txt', size: 11 },
+  ] });
+  const download = await request.get(path + '/attachments/0');
+  expect(download.headers()['content-disposition']).toBe("attachment; filename*=UTF-8''r%C3%A9ponse.bin");
+  expect(await download.body()).toEqual(content);
+  expect((await request.get(path + '/attachments/2')).status()).toBe(404);
+});
+
+test('outgoing attachment limits reject invalid files before creating a Sent record', async ({ request }) => {
+  const key = randomUUID();
+  const send = (file, count = 1) => {
+    const multipart = new FormData();
+    multipart.set('to', from);
+    multipart.set('subject', 'Attachment rejected');
+    multipart.set('text', 'Validation test.');
+    for (let index = 0; index < count; index++) multipart.append('attachments', file, 'test.bin');
+    return request.post('/api/v1/send', { headers: { ...origin, 'Idempotency-Key': key }, multipart });
+  };
+  const empty = await send(new Blob());
+  expect(empty.status()).toBe(400);
+  expect(await empty.json()).toEqual({ error: 'invalid_attachment' });
+  const tooLarge = await send(new Blob([new Uint8Array(8 * 1024 * 1024 + 1)]));
+  expect(tooLarge.status()).toBe(413);
+  expect(await tooLarge.json()).toEqual({ error: 'attachment_limit' });
+  const tooMany = await send(new Blob(['test']), 11);
+  expect(tooMany.status()).toBe(413);
+  expect(await tooMany.json()).toEqual({ error: 'attachment_limit' });
+  expect((await request.get('/api/v1/messages/' + key)).status()).toBe(404);
+});

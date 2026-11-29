@@ -81,6 +81,15 @@ dialog form, .dialog-body { padding: 23px; display: grid; gap: 16px; }
 dialog label { display: grid; gap: 5px; font-size: 14px; font-weight: 600; }
 dialog input, dialog textarea, dialog select { background: var(--paper); border: 1px solid var(--border); padding: 9px; border-radius: 7px; font-weight: 400; width: 100%; }
 textarea { resize: vertical; }
+.compose-files { display: grid; gap: 8px; }
+dialog .attachment-picker { position: relative; width: fit-content; display: inline-block; cursor: pointer; }
+.attachment-picker:focus-within { outline: 2px solid var(--green); outline-offset: 3px; }
+.attachment-picker input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+#attachment-limits { color: var(--muted); font-size: 12px; }
+#attachment-list { display: grid; gap: 5px; margin: 0; padding: 0; list-style: none; }
+#attachment-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; }
+#attachment-list li span { overflow-wrap: anywhere; font-size: 14px; }
+#attachment-list button { padding: 5px 8px; }
 .setting { display: grid; gap: 7px; padding-top: 12px; border-top: 1px solid var(--border); }
 .setting h3 { font-size: 15px; }
 .setting p, #settings-status, #send-status { color: var(--muted); font-size: 14px; }

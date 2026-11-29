@@ -1,10 +1,14 @@
 import { Hono } from 'hono';
 import { authorize } from './auth.js';
+import { attachmentKey, checkAttachments } from './attachments.js';
+import { maxAttachmentBytes } from '../public/attachment-limits.js';
 import { emailPattern, ingest, maxRawSize, parseMail, readLimited, submit } from './mail.js';
 import { notify, validateSubscription, vapidConfig } from './push.js';
 
 const folders = new Set(['inbox', 'sent', 'archive', 'trash']);
 const messageId = /^(?:[a-f0-9]{64}|[a-f0-9-]{36})$/;
+const sendKey = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
+const messageFields = ['to', 'subject', 'text', 'replyTo'];
 const listFields = 'id, direction, folder, sender, recipient, subject, preview, received_at, is_read';
 const assetPolicy = {
   'Cache-Control': 'private, no-store',
@@ -29,6 +33,31 @@ async function jsonBody(c, callback, limit = 4096) {
   }
   if (!data || typeof data !== 'object' || Array.isArray(data)) return error(c, 400, 'invalid_body');
   return callback(data);
+}
+
+async function sendBody(c, callback) {
+  const type = mime(c.req.raw);
+  if (type === 'application/json') {
+    return jsonBody(c, data => {
+      if (data.attachments !== undefined) return error(c, 400, 'invalid_attachment');
+      return callback(data, []);
+    }, 750_000);
+  }
+  if (type !== 'multipart/form-data') return error(c, 415, 'unsupported_type');
+  let form;
+  try {
+    const bytes = await readLimited(c.req.raw.body, maxAttachmentBytes + 1_000_000);
+    form = await new Response(bytes, { headers: { 'Content-Type': c.req.header('Content-Type') } }).formData();
+  } catch (cause) {
+    return cause instanceof RangeError ? error(c, 413, 'attachment_limit') : error(c, 400, 'invalid_body');
+  }
+
+  if ([...form.keys()].some(field => field !== 'attachments' && !messageFields.includes(field)) ||
+      messageFields.some(field => form.getAll(field).length > 1)) return error(c, 400, 'invalid_body');
+  const fields = Object.fromEntries(messageFields.map(field => [field, form.get(field)]));
+  const files = form.getAll('attachments');
+  const issue = checkAttachments(files);
+  return issue ? error(c, issue.status, issue.error) : callback(fields, files);
 }
 
 function download(body, name) {
@@ -127,8 +156,13 @@ export function createApp(authenticate = authorize) {
 
   api.get('/messages/:id/attachments/:index', async c => {
     const { id, index } = c.req.param();
-    if (!/^\d{1,4}$/.test(index) || !/^[a-f0-9]{64}$/.test(id)) return error(c, 404, 'attachment_missing');
-    const row = await c.env.DB.prepare('SELECT id FROM messages WHERE id = ?').bind(id).first();
+    if (!/^\d{1,4}$/.test(index) || !messageId.test(id)) return error(c, 404, 'attachment_missing');
+    const row = await c.env.DB.prepare('SELECT direction, attachments FROM messages WHERE id = ?').bind(id).first();
+    if (row?.direction === 'sent') {
+      const part = JSON.parse(row.attachments)[Number(index)];
+      const object = part && await c.env.MAIL.get(attachmentKey(id, part.index));
+      return object ? download(object.body, part.name) : error(c, 404, 'attachment_missing');
+    }
     const object = row && await c.env.MAIL.get('raw/' + id);
     if (!object) return error(c, 404, 'attachment_missing');
     const parsed = await parseMail(await object.arrayBuffer());
@@ -148,23 +182,23 @@ export function createApp(authenticate = authorize) {
     return c.json(result, result.created ? 201 : 200);
   });
 
-  api.post('/send', c => jsonBody(c, async ({ to, subject, text, replyTo }) => {
+  api.post('/send', c => {
     const key = c.req.header('Idempotency-Key');
-    if (!/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(key ?? '')) {
-      return error(c, 400, 'idempotency_required');
-    }
-    if (typeof to !== 'string' || !emailPattern.test(to.trim()) || typeof subject !== 'string' ||
-        subject.length > 240 || controlChars.test(subject) || typeof text !== 'string' ||
-        !text.trim() || text.length > 100_000 || (replyTo != null && (typeof replyTo !== 'string' || !/^[a-f0-9]{64}$/.test(replyTo)))) {
-      return error(c, 400, 'invalid_message');
-    }
-    const reply = replyTo ? await c.env.DB.prepare(
-      "SELECT id, internet_id FROM messages WHERE id = ? AND direction = 'received'",
-    ).bind(replyTo).first() : null;
-    if (replyTo && !reply) return error(c, 404, 'message_missing');
-    const result = await submit(c.env, key.toLowerCase(), { to: to.trim(), subject, text }, reply);
-    return result.error ? error(c, result.status, result.error) : c.json(result, 202);
-  }, 750_000));
+    if (!sendKey.test(key ?? '')) return error(c, 400, 'idempotency_required');
+    return sendBody(c, async ({ to, subject, text, replyTo }, files) => {
+      if (typeof to !== 'string' || !emailPattern.test(to.trim()) || typeof subject !== 'string' ||
+          subject.length > 240 || controlChars.test(subject) || typeof text !== 'string' ||
+          !text.trim() || text.length > 100_000 || (replyTo != null && (typeof replyTo !== 'string' || !/^[a-f0-9]{64}$/.test(replyTo)))) {
+        return error(c, 400, 'invalid_message');
+      }
+      const reply = replyTo ? await c.env.DB.prepare(
+        "SELECT id, internet_id FROM messages WHERE id = ? AND direction = 'received'",
+      ).bind(replyTo).first() : null;
+      if (replyTo && !reply) return error(c, 404, 'message_missing');
+      const result = await submit(c.env, key.toLowerCase(), { to: to.trim(), subject, text }, reply, files);
+      return result.error ? error(c, result.status, result.error) : c.json(result, 202);
+    });
+  });
 
   api.post('/push/:action', c => jsonBody(c, async body => {
     if (!c.get('identity').email) return error(c, 403, 'owner_required');

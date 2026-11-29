@@ -1,4 +1,5 @@
 import { catalog } from './i18n.js';
+import { maxAttachments, maxAttachmentBytes, maxAttachmentMiB } from './attachment-limits.js';
 
 const $ = id => document.getElementById(id);
 const apiRoot = '/api/v1';
@@ -15,6 +16,8 @@ let registration;
 let subscription;
 let replyTo;
 let submission;
+let composeFiles = [];
+let attachmentRevision = 0;
 let sending = false;
 
 try {
@@ -55,6 +58,7 @@ function applyLocale() {
   renderList();
   renderDetail();
   renderPush();
+  renderComposeAttachments();
 }
 
 async function api(path, options = {}) {
@@ -235,11 +239,50 @@ function changeFolder(next) {
   void loadList();
 }
 
+function renderComposeAttachments() {
+  $('attachment-limits').textContent = t('attachmentLimits')
+    .replace('{count}', maxAttachments).replace('{size}', maxAttachmentMiB);
+  const size = new Intl.NumberFormat(locale, { style: 'unit', unit: 'kilobyte', maximumFractionDigits: 1 });
+  const list = $('attachment-list');
+  list.replaceChildren(...composeFiles.map((file, index) => {
+    const item = node('li');
+    const remove = button('removeFile', () => {
+      if (sending) return;
+      setComposeFiles(composeFiles.filter((_, position) => position !== index));
+      (list.children[Math.min(index, composeFiles.length - 1)]?.querySelector('button') ?? $('compose-files')).focus();
+    });
+    remove.setAttribute('aria-label', t('removeAttachment').replace('{file}', () => file.name));
+    remove.disabled = sending;
+    item.append(node('span', '', file.name + ' · ' + size.format(file.size / 1000)), remove);
+    return item;
+  }));
+  list.hidden = !composeFiles.length;
+}
+
+function setComposeFiles(files) {
+  composeFiles = files;
+  attachmentRevision++;
+  renderComposeAttachments();
+}
+
+$('compose-files').addEventListener('change', event => {
+  const input = event.currentTarget;
+  const files = [...composeFiles, ...input.files];
+  input.value = '';
+  if (files.length > maxAttachments || files.reduce((total, file) => total + file.size, 0) > maxAttachmentBytes) {
+    return showStatus('send-status', 'attachment_limit');
+  }
+  if (files.some(file => file.size === 0)) return showStatus('send-status', 'invalid_attachment');
+  showStatus('send-status');
+  setComposeFiles(files);
+});
+
 function openCompose(message) {
   const form = $('compose-form');
   const target = message?.id ?? null;
   if (replyTo !== target) {
     form.reset();
+    setComposeFiles([]);
     submission = null;
     replyTo = target;
     if (message) {
@@ -258,17 +301,28 @@ $('compose-form').addEventListener('submit', async event => {
   const form = event.currentTarget;
   const data = Object.fromEntries(new FormData(form));
   if (replyTo) data.replyTo = replyTo;
-  const fingerprint = JSON.stringify(data);
+  const fingerprint = JSON.stringify([data, attachmentRevision]);
   if (submission?.fingerprint !== fingerprint) submission = { fingerprint, key: crypto.randomUUID() };
   if (!data.text.trim()) return showStatus('send-status', 'invalid_message');
 
   const submit = form.querySelector('button[type=submit], footer button');
   sending = true;
   submit.disabled = true;
+  $('compose-files').disabled = true;
+  renderComposeAttachments();
   showStatus('send-status', 'loading');
   try {
-    await api('/send', json('POST', data, { 'Idempotency-Key': submission.key }));
+    const headers = { 'Idempotency-Key': submission.key };
+    let options = json('POST', data, headers);
+    if (composeFiles.length) {
+      const body = new FormData();
+      for (const [key, value] of Object.entries(data)) body.set(key, value);
+      for (const file of composeFiles) body.append('attachments', file);
+      options = { method: 'POST', body, headers };
+    }
+    await api('/send', options);
     form.reset();
+    setComposeFiles([]);
     submission = null;
     replyTo = undefined;
     $('compose-dialog').close();
@@ -279,6 +333,8 @@ $('compose-form').addEventListener('submit', async event => {
   } finally {
     sending = false;
     submit.disabled = false;
+    $('compose-files').disabled = false;
+    renderComposeAttachments();
   }
 });
 

@@ -46,4 +46,20 @@ curl --fail-with-body 'https://mail.example.com/api/v1/send' \
   --data '{"to":"recipient@example.com","subject":"Hello","text":"Hi from JustMail."}'
 ```
 
+For attachments, use `multipart/form-data` with the same fields and one `attachments` part per file. Include up to 10 non-empty files and 8 MiB combined. Retry with the same files, names, media types and order. The sent message exposes attachment metadata and the same authorized download URLs as received mail.
+
+```sh
+curl --fail-with-body 'https://mail.example.com/api/v1/send' \
+  -H "CF-Access-Client-Id: $ACCESS_CLIENT_ID" \
+  -H "CF-Access-Client-Secret: $ACCESS_CLIENT_SECRET" \
+  -H "Idempotency-Key: $(node -p 'crypto.randomUUID()')" \
+  --form-string 'to=recipient@example.com' \
+  --form-string 'subject=Documents' \
+  --form-string 'text=Please see the attached documents.' \
+  --form 'attachments=@notes.txt;type=text/plain' \
+  --form 'attachments=@receipt.pdf;type=application/pdf'
+```
+
 A `202` confirms provider acceptance. If the API returns `send_unknown`, reconcile the original submission in Email Sending before deciding whether to send again. A conflicting key returns `409`.
+
+If the response is `503 attachment_storage_failed`, Email Sending was not called. Retry with the same key and payload. A `413 attachment_limit` indicates too many files or bytes, and `400 invalid_attachment` indicates an invalid file.
