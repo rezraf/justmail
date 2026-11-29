@@ -1,5 +1,8 @@
 import { Hono } from 'hono';
 import { authorize } from './auth.js';
+import { htmlDocument, readerHeaders } from './html-reader.js';
+import { archiveFields, emlFields, fetchEml, restoreMessage, validArchiveRecord, validThreadReference } from './mail-backup.js';
+import { maxBackupMimeSize, messageKeyPattern } from './backup-format.js';
 import { canSeeMailbox, permits } from './integration-access.js';
 import { deliverWebhooks } from './webhooks.js';
 import { configuredMailboxes, mailboxById, mailboxForAddress, senderAllowed } from './mailboxes.js';
@@ -20,7 +23,7 @@ const assetPolicy = {
   'Cache-Control': 'private, no-store',
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'no-referrer',
-  'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+  'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; worker-src 'self'; frame-src 'self'; manifest-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
 };
 
 const error = (c, status, code) => c.json({ error: code }, status);
@@ -257,25 +260,40 @@ export function createApp(authenticate = authorize) {
     return c.body(null, 204);
   }));
 
+  api.get('/messages/:id/html', async c => {
+    const id = c.req.param('id');
+    const row = await c.env.DB.prepare("SELECT mailbox_id, restored_eml FROM messages WHERE id = ? AND direction = 'received'").bind(id).first();
+    if (!row || !permits(c.get('identity'), 'read', row.mailbox_id)) return error(c, 404, 'message_missing');
+    const object = await c.env.MAIL.get(row.restored_eml ?? 'raw/' + id);
+    if (!object) return error(c, 404, 'message_missing');
+    const parsed = await parseMail(await object.arrayBuffer());
+    const images = c.req.query('images') === '1';
+    return c.html(htmlDocument(parsed, { images, origin: new URL(c.req.url).origin }), 200, readerHeaders(images));
+  });
+
   api.get('/messages/:id/raw', async c => {
     const id = c.req.param('id');
-    if (!/^[a-f0-9]{64}$/.test(id)) return error(c, 404, 'message_missing');
-    const row = await c.env.DB.prepare('SELECT mailbox_id FROM messages WHERE id = ?').bind(id).first();
-    const object = row && permits(c.get('identity'), 'read', row.mailbox_id) && await c.env.MAIL.get('raw/' + id);
-    return object ? download(object.body, id + '.eml') : error(c, 404, 'message_missing');
+    if (!messageKeyPattern.test(id)) return error(c, 404, 'message_missing');
+    const row = await c.env.DB.prepare(`SELECT ${emlFields} FROM messages WHERE id = ?`).bind(id).first();
+    const identity = c.get('identity');
+    if (!row || !['read', 'backup'].some(scope => permits(identity, scope, row.mailbox_id))) {
+      return error(c, 404, 'message_missing');
+    }
+    const message = await fetchEml(c.env, row);
+    return message ? download(message.bytes, id + '.eml') : error(c, 404, 'message_missing');
   });
 
   api.get('/messages/:id/attachments/:index', async c => {
     const { id, index } = c.req.param();
     if (!/^\d{1,4}$/.test(index) || !messageId.test(id)) return error(c, 404, 'attachment_missing');
-    const row = await c.env.DB.prepare('SELECT direction, attachments, mailbox_id FROM messages WHERE id = ?').bind(id).first();
+    const row = await c.env.DB.prepare('SELECT direction, attachments, mailbox_id, restored_eml FROM messages WHERE id = ?').bind(id).first();
     if (!row || !permits(c.get('identity'), 'read', row.mailbox_id)) return error(c, 404, 'attachment_missing');
-    if (row.direction === 'sent') {
+    if (row.direction === 'sent' && !row.restored_eml) {
       const part = JSON.parse(row.attachments)[Number(index)];
       const object = part && await c.env.MAIL.get(attachmentKey(id, part.index));
       return object ? download(object.body, part.name) : error(c, 404, 'attachment_missing');
     }
-    const object = await c.env.MAIL.get('raw/' + id);
+    const object = await c.env.MAIL.get(row.restored_eml ?? 'raw/' + id);
     if (!object) return error(c, 404, 'attachment_missing');
     const parsed = await parseMail(await object.arrayBuffer());
     const part = parsed.attachments[Number(index)];
@@ -356,6 +374,44 @@ export function createApp(authenticate = authorize) {
       const result = await submit(c.env, key.toLowerCase(), { to: to.trim(), subject, text, sender, mailboxId: mailbox.id, smtp }, reply, files, draft);
       return result.error ? error(c, result.status, result.error) : c.json(result, 202);
     });
+  });
+
+  api.get('/backup/messages', async c => {
+    const mailbox = mailboxById(c.env, c.req.query('mailbox'));
+    if (!mailbox) return error(c, 404, 'mailbox_missing');
+    if (!permits(c.get('identity'), 'backup', mailbox.id)) return error(c, 403, 'scope_required');
+    const cursor = c.req.query('cursor');
+    if (cursor !== undefined && !messageKeyPattern.test(cursor)) return error(c, 400, 'invalid_query');
+    const { results } = await c.env.DB.prepare(`
+      SELECT ${archiveFields}, (
+        SELECT json_group_array(reference) FROM thread_links WHERE message_id = messages.id
+      ) AS thread_refs FROM messages WHERE mailbox_id = ? AND id > ? ORDER BY id LIMIT 41
+    `).bind(mailbox.id, cursor ?? '').all();
+    const items = results.slice(0, 40).map(row => ({ ...row, thread_refs: JSON.parse(row.thread_refs).filter(validThreadReference) }));
+    return c.json({ items, cursor: results.length > 40 ? items.at(-1).id : null });
+  });
+
+  api.post('/backup/restore', async c => {
+    const mailbox = mailboxById(c.env, c.req.query('mailbox'));
+    if (!mailbox) return error(c, 404, 'mailbox_missing');
+    if (!permits(c.get('identity'), 'restore', mailbox.id)) return error(c, 403, 'scope_required');
+    if (mime(c.req.raw) !== 'multipart/form-data') return error(c, 415, 'unsupported_type');
+    let form;
+    try {
+      const upload = await readLimited(c.req.raw.body, maxBackupMimeSize + 128_000);
+      form = await new Response(upload, { headers: { 'Content-Type': c.req.header('Content-Type') } }).formData();
+    } catch (cause) {
+      return cause instanceof RangeError ? error(c, 413, 'too_large') : error(c, 400, 'invalid_body');
+    }
+    const file = form.get('message');
+    let record;
+    try { record = JSON.parse(form.get('record')); } catch { return error(c, 400, 'invalid_body'); }
+    if (!(file instanceof File) || !validArchiveRecord(record) ||
+        form.getAll('record').length !== 1 || form.getAll('message').length !== 1) return error(c, 400, 'invalid_body');
+    if (file.size > maxBackupMimeSize) return error(c, 413, 'too_large');
+    const result = await restoreMessage(c.env, record, mailbox.id, new Uint8Array(await file.arrayBuffer()));
+    if (result.error) return error(c, result.status, result.error);
+    return c.json(result, result.created ? 201 : 200);
   });
 
   api.get('/webhooks/deliveries', async c => {

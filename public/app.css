@@ -128,3 +128,6 @@ dialog .attachment-picker { position: relative; width: fit-content; display: inl
 @media (max-width: 720px) {
   #mailbox-picker { max-width: min(42vw, 200px); font-size: 13px; }
 }
+
+.reader-actions { margin: 10px 0; }
+.message-html { display: block; width: 100%; height: min(65vh, 38rem); border: 1px solid var(--border); border-radius: 8px; background: white; }

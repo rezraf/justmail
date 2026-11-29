@@ -126,3 +126,33 @@ test('mailbox selector changes folders and alias choices in Compose', async ({ p
   await sender.selectOption('support@example.com');
   await expect(sender).toHaveValue('support@example.com');
 });
+
+test('formatted reader keeps external images blocked until the user opts in', async ({ page, request }) => {
+  const tag = randomUUID();
+  const subject = 'Formatted ' + tag;
+  const image = 'https://example.com/tracking.png';
+  const raw = eml(subject, tag, 'Table preview</p><table><tr><td>Receipt details</td></tr></table>' +
+    '<form><input name="unsafe-control"></form><p>More text ' +
+    '<a href="/api/v1/private">Relative</a><a href="https://example.com/docs">Documentation</a>');
+  expect((await importMail(request, raw)).status()).toBe(201);
+  const requested = [];
+  await page.route(image, async route => {
+    requested.push(route.request().url());
+    await route.fulfill({ status: 204, body: '' });
+  });
+  await page.goto('/');
+  await page.getByRole('searchbox').fill(tag);
+  await page.getByRole('button', { name: new RegExp(subject) }).click();
+  await page.getByRole('button', { name: 'View formatted email' }).click();
+  const frame = page.frameLocator('iframe[title="View formatted email"]');
+  await expect(frame.getByRole('cell', { name: 'Receipt details' })).toBeVisible();
+  await expect(frame.locator('form, input, img')).toHaveCount(0);
+  await expect(frame.locator('a', { hasText: 'Relative' })).not.toHaveAttribute('href');
+  await expect(frame.getByRole('link', { name: 'Documentation' })).toHaveAttribute('rel', 'noopener noreferrer');
+  expect(requested).toEqual([]);
+  await page.getByRole('button', { name: 'Load remote images' }).click();
+  await expect(frame.locator('img')).toHaveAttribute('src', image);
+  await expect.poll(() => requested.length).toBe(1);
+  await page.getByRole('button', { name: 'View plain text' }).click();
+  await expect(page.locator('iframe')).toHaveCount(0);
+});

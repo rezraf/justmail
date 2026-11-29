@@ -210,12 +210,78 @@ paths:
       responses:
         '204': { description: Draft discarded }
         '409': { description: Another session modified or deleted this draft }
+  /messages/{id}/html:
+    parameters:
+      - $ref: '#/components/parameters/MessageId'
+    get:
+      operationId: getFormattedMessage
+      summary: Read sanitized and sandboxed HTML for a received message
+      parameters:
+        - name: images
+          in: query
+          description: Allow remote HTTPS images only after the reader requests it.
+          schema: { type: string, enum: ['1'] }
+      responses:
+        '200':
+          description: Sanitized HTML protected by a sandbox CSP
+          content:
+            text/html:
+              schema: { type: string }
+        '404': { $ref: '#/components/responses/Missing' }
+  /backup/messages:
+    get:
+      operationId: listBackupMessages
+      summary: Enumerate mailbox records for a portable EML archive
+      parameters:
+        - $ref: '#/components/parameters/Mailbox'
+        - name: cursor
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: Archive records and a continuation cursor
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, cursor]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/ArchiveMetadata' }
+                  cursor: { type: string, nullable: true }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /backup/restore:
+    post:
+      operationId: restoreArchiveMessage
+      summary: Restore one archived message without resending or notifying
+      parameters:
+        - $ref: '#/components/parameters/Mailbox'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [record, message]
+              properties:
+                record:
+                  type: string
+                  description: JSON serialization of ArchiveMetadata plus a lowercase SHA-256 checksum.
+                message: { type: string, format: binary }
+      responses:
+        '200': { $ref: '#/components/responses/Import' }
+        '201': { $ref: '#/components/responses/Import' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { description: The message ID already belongs to different content }
+        '413': { description: The archive MIME or multipart body exceeds the size limit }
   /messages/{id}/raw:
     parameters:
       - $ref: '#/components/parameters/MessageId'
     get:
       operationId: downloadOriginal
-      summary: Download the original MIME of a received message
+      summary: Download original received MIME or reconstructed sent MIME
       responses:
         '200': { $ref: '#/components/responses/Download' }
         '401': { $ref: '#/components/responses/Unauthorized' }
@@ -527,6 +593,22 @@ components:
         application/json:
           schema: { $ref: '#/components/schemas/Draft' }
   schemas:
+    ArchiveMetadata:
+      type: object
+      required: [id, direction, folder, sender, recipient, received_at, is_read, thread_refs]
+      properties:
+        id: { type: string }
+        direction: { type: string, enum: [received, sent] }
+        folder: { $ref: '#/components/schemas/Folder' }
+        sender: { type: string }
+        recipient: { type: string }
+        received_at: { type: integer, format: int64 }
+        is_read: { type: integer, enum: [0, 1] }
+        thread_refs:
+          type: array
+          maxItems: 101
+          items: { type: string }
+        checksum: { type: string, description: Required for restoration }
     WebhookDelivery:
       type: object
       properties:
