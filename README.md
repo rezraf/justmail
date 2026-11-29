@@ -2,7 +2,7 @@
 
 A self-hosted web inbox and email API for Cloudflare Workers. Receive mail on your domain, forward mail from existing inboxes, or import RFC 5322 messages from another application. Use the included web client or build your own against the same API.
 
-- Read, search, archive and reply to email. Download original messages and attachments.
+- Read, search, archive and reply to email. Attach files to outgoing mail and download original messages and attachments.
 - Install the optional PWA and receive Web Push without putting message contents on the lock screen.
 - Use the interface in English, Russian, Spanish or German.
 - Sign in with Cloudflare Access. Authenticate integrations with an optional Access service token.

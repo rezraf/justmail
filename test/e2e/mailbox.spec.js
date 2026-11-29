@@ -18,6 +18,9 @@ test('reads, replies to and archives mail', async ({ page, request, isMobile }) 
   await expect(compose.getByLabel('To', { exact: true })).toHaveValue('replies@example.com');
   await expect(compose.getByLabel('Subject')).toHaveValue('Re: ' + subject);
   await compose.getByLabel('Message', { exact: true }).fill('Received, thank you.');
+  if (isMobile) await compose.getByLabel('Attach files').setInputFiles({
+    name: 'reply.txt', mimeType: 'text/plain', buffer: Buffer.from('Reply attachment.'),
+  });
   await compose.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(page.getByText('Mail accepted for sending.')).toBeVisible();
 
@@ -53,4 +56,34 @@ test('language selection persists, PWA starts and key screens pass an accessibil
     expect(png.subarray(1, 4).toString()).toBe('PNG');
     expect(icon.sizes).toBe(png.readUInt32BE(16) + 'x' + png.readUInt32BE(20));
   }
+});
+
+test('Compose adds and removes files and Sent downloads the chosen attachment', async ({ page }) => {
+  const subject = 'Attachment ' + randomUUID();
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Compose' }).click();
+  const compose = page.getByRole('dialog');
+  await compose.getByLabel('To', { exact: true }).fill('sender@example.com');
+  await compose.getByLabel('Subject').fill(subject);
+  await compose.getByLabel('Message', { exact: true }).fill('Please see the attachment.');
+  const content = Buffer.from('Attached file contents.');
+  await compose.getByLabel('Attach files').setInputFiles([
+    { name: 'include.txt', mimeType: 'text/plain', buffer: content },
+    { name: 'remove.txt', mimeType: 'text/plain', buffer: Buffer.from('Do not send.') },
+  ]);
+  await expect(compose.getByText('include.txt', { exact: false })).toBeVisible();
+  await compose.getByRole('button', { name: 'Remove remove.txt', exact: true }).click();
+  await expect(compose.getByText('remove.txt')).toHaveCount(0);
+  await compose.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(page.getByText('Mail accepted for sending.')).toBeVisible();
+
+  await page.getByRole('navigation').getByRole('button', { name: 'Sent' }).click();
+  await page.getByRole('searchbox').fill(subject);
+  await page.getByRole('button', { name: new RegExp(subject) }).click();
+  const sent = page.getByRole('article');
+  await expect(sent.getByRole('link', { name: 'remove.txt' })).toHaveCount(0);
+  const attachment = sent.getByRole('link', { name: 'include.txt' });
+  await expect(attachment).toBeVisible();
+  const file = await page.request.get(await attachment.getAttribute('href'));
+  expect(await file.body()).toEqual(content);
 });

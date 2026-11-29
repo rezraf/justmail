@@ -51,6 +51,14 @@
       <label><span data-t="to">To</span><input type="email" name="to" maxlength="254" required></label>
       <label><span data-t="subject">Subject</span><input name="subject" maxlength="240"></label>
       <label><span data-t="message">Message</span><textarea name="text" rows="9" maxlength="100000" required></textarea></label>
+      <div class="compose-files">
+        <label class="attachment-picker quiet">
+          <span data-t="attachFiles">Attach files</span>
+          <input type="file" id="compose-files" multiple aria-describedby="attachment-limits">
+        </label>
+        <p id="attachment-limits"></p>
+        <ul id="attachment-list" aria-live="polite" hidden></ul>
+      </div>
       <p id="send-status" role="status" hidden></p>
       <footer><button class="primary" data-t="send">Send</button></footer>
     </form>

@@ -117,7 +117,7 @@ paths:
         schema: { type: integer, minimum: 0 }
     get:
       operationId: downloadAttachment
-      summary: Download a received attachment
+      summary: Download a received or sent attachment
       responses:
         '200': { $ref: '#/components/responses/Download' }
         '401': { $ref: '#/components/responses/Unauthorized' }
@@ -148,7 +148,7 @@ paths:
   /send:
     post:
       operationId: sendMessage
-      summary: Submit a plain-text email or reply
+      summary: Submit an email or reply with optional files
       parameters:
         - name: Idempotency-Key
           in: header
@@ -167,6 +167,20 @@ paths:
                 subject: { type: string, maxLength: 240 }
                 text: { type: string, minLength: 1, maxLength: 100000 }
                 replyTo: { type: string, nullable: true }
+          multipart/form-data:
+            schema:
+              type: object
+              required: [to, subject, text]
+              properties:
+                to: { type: string, format: email }
+                subject: { type: string, maxLength: 240 }
+                text: { type: string, minLength: 1, maxLength: 100000 }
+                replyTo: { type: string }
+                attachments:
+                  type: array
+                  maxItems: 10
+                  description: Non-empty files with a combined limit of 8 MiB. Repeat the attachments field for each file.
+                  items: { type: string, format: binary }
       responses:
         '202':
           description: Email accepted by the sending provider
@@ -187,10 +201,15 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
-        '413': { description: The request is over the size limit }
-        '415': { description: Expected application/json }
+        '413': { description: 'The request, number of files, or total attachment size exceeds the limit' }
+        '415': { description: Expected application/json or multipart/form-data }
         '502':
           description: The sending provider did not confirm acceptance
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503':
+          description: Attachments could not be stored and the provider was not called
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
