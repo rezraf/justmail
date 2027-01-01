@@ -29,7 +29,7 @@
     "jose": "^6.2.18",
     "nodemailer": "^10.6.1",
     "postal-mime": "^4.2.1",
-    "sanitize-html": "^2.18.2"
+    "sanitize-html": "^2.19.0"
   },
   "devDependencies": {
     "@apidevtools/swagger-parser": "^13.1.0",
